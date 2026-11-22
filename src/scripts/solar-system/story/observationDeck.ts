@@ -28,7 +28,7 @@ const PANES = 12;
 /** 地砖多宽：按一扇半宽的比例 */
 const TILE = 0.5;
 /** 窗外的冷光：光带从窗脚往舱里伸多长（到第一格地砖前） */
-const LIGHT_LENGTH = TILE * 2.9;
+const LIGHT_LENGTH = TILE * 0.9;
 
 const COLORS = {
   floor: 0x121821,
@@ -53,11 +53,15 @@ const SCRATCHES: readonly (readonly [number, number, number, number])[] = [
 
 const flat = (color: number) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
 
-/** 平铺在地板上的一层：坐标 (x, v)，v 是离窗脚往舱里的距离 */
+/**
+ * 平铺在地板上的一层：坐标 (x, v)，v 是离窗脚往舱里的距离。
+ * 地面本身正常做深度测试并写深度，地板下面的东西（尽头黑块埋在地下的部分）才会被挡住；
+ * 光带、砖缝是贴在同一平面上的半透明层，不做深度测试，靠 renderOrder 叠上去，免得和地面打架。
+ */
 function floorLayer(shapes: THREE.Shape[], color: number, order: number, opacity = 1): THREE.Mesh {
   const material = flat(color);
-  material.depthTest = false;
   material.transparent = opacity < 1;
+  material.depthTest = !material.transparent;
   material.opacity = opacity;
   const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shapes), material);
   mesh.rotation.x = -Math.PI / 2;

@@ -14,8 +14,8 @@ const WALK_SCREENS = 2.8;
 const FLY_SCREENS = 1;
 /** 飞船飞过以后镜头远拉占几屏 */
 const PULL_SCREENS = 1.5;
-/** 他下楼以后镜头走到走廊尽头被黑块盖住、换成飞船再拉远占几屏 */
-const ENDING_SCREENS = 2;
+
+const ENDING_SCREENS = 2.1;
 /** 玻璃上的字：at 是窗户还没挪时字左边在玻璃上的位置（NDC），1 就是刚好在画面右边外；
     big 是大字，gap 是另起一段，scale 是整块放大（远拉时走廊会缩小，先放大一点） */
 type Line = { text: string; big?: boolean; gap?: boolean };
@@ -53,7 +53,6 @@ const glassTexts: { at: string; top: string; small?: boolean; scale?: number; li
 	<!-- 比一屏高的吸附区域内可以自由停留 -->
 	<div class="absolute top-0 h-full w-full snap-start" aria-hidden="true"></div>
 	<div class="sticky top-0 h-dvh w-full overflow-hidden">
-		<!-- dev 用：冻结剧情动画，把视角交回用户 -->
 		<button
 			id="btn-story-freeze"
 			type="button"

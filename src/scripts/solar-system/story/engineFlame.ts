@@ -109,7 +109,6 @@ export function createEngineFlames(nozzles: readonly Nozzle[], exhaust: 1 | -1 =
       if (!object.visible) {
         return;
       }
-      // 点火：先亮起来，火焰再慢慢拉长
       const reach = 1 - (1 - thrust) ** 3;
       const glow = Math.min(thrust * 3, 1);
       plumes.forEach(({ mesh, material, length, power, phase }) => {

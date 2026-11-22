@@ -9,6 +9,7 @@ import { FlightControls } from './solar-system/flightControls';
 import { createVoyagerController } from './solar-system/voyager';
 import { createStoryCamera } from './solar-system/story/storyCamera';
 import { createObservationDeck, GLASS_FOLLOW_SHIFT, GLASS_ONWARD_SHIFT } from './solar-system/story/observationDeck';
+import { creditsOpacity } from './solar-system/story/path';
 
 export type Dispose = () => void;
 
@@ -45,6 +46,7 @@ export async function initSolarSystem(
   const mainMask = document.getElementById('main-mask');
   const mainContent = document.getElementById('main-content');
   const aboutStage = document.getElementById('about-stage');
+  const credits = document.getElementById('credits');
   const invertText = createInvertText(document.querySelectorAll<HTMLElement>('.invert-text'));
   const aboutTrack = document.getElementById('about-track');
   const screens = {
@@ -258,6 +260,9 @@ export async function initSolarSystem(
         document.documentElement.style.setProperty('--deck-shift', deck.ending(story.ending).toFixed(4));
         // 黑块盖过来时玻璃上的字淡掉（字是网页上的，黑块挡不住它）
         document.documentElement.style.setProperty('--glass-ink', (1 - Math.min(story.ending / 0.25, 1)).toFixed(3));
+        const shown = story.inside ? creditsOpacity(story.ending) : 0;
+        document.documentElement.style.setProperty('--credits', shown.toFixed(3));
+        credits?.toggleAttribute('data-shown', shown > 0);
         invertText.update(context.camera);
       }
     } else if (cameraMode.kind === 'resetting') {
@@ -278,6 +283,8 @@ export async function initSolarSystem(
     if (!isCovered) {
       storyMoving = true;
       document.documentElement.style.setProperty('--glass', '0');
+      document.documentElement.style.setProperty('--credits', '0');
+      credits?.removeAttribute('data-shown');
       deck.setVisible(false);
       if (cameraMode.kind === 'free') {
         flightControls.update(delta);

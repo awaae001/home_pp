@@ -117,7 +117,7 @@ export interface Walker {
 
 export interface Speeder {
   readonly object: Object3D;
-  /** fly 为 undefined 时绕太阳转；否则由剧情控制，0~1 之外藏起来 */
+  /** 只在剧情飞过时出现，其余时间（包括主星图）藏起来 */
   readonly update: (delta: number, camera: PerspectiveCamera, fly?: number) => void;
   readonly dispose: () => void;
 }

@@ -12,6 +12,27 @@ interface Props {
 
 const { lang } = Astro.props;
 const t = useTranslations(lang);
+
+/** 借物表：作者、头像、用到的素材包 */
+const credits = [
+	{
+		name: "Quaternius",
+		url: "https://quaternius.com",
+		avatar: "/credits/quaternius.webp",
+		packs: [
+			{ use: t("about.credits.ships"), name: "Ultimate Spaceships Pack", url: "https://quaternius.com/packs/ultimatespaceships.html" },
+			{ use: t("about.credits.men"), name: "Animated Men Pack", url: "https://quaternius.com/packs/animatedmen.html" },
+		],
+	},
+	{
+		name: "Kenney",
+		url: "https://kenney.nl",
+		avatar: "/credits/kenney.webp",
+		packs: [
+			{ use: t("about.credits.speeder"), name: "Space Kit", url: "https://kenney.nl/assets/space-kit" },
+		],
+	},
+];
 ---
 
 <Layout
@@ -82,6 +103,27 @@ const t = useTranslations(lang);
 		<AboutSections lang={lang} />
 	</div>
 
+	<!-- 借物表：结尾黑块盖满画面那段时间淡入淡出，压在舱内那层画布上面 -->
+	<aside id="credits" class="credits fixed inset-0 z-[22] flex flex-col items-center justify-center gap-8 text-white" aria-label={t("about.credits.title")}>
+		<h2 class="text-xs md:text-sm tracking-[0.5em] text-white/50">{t("about.credits.title")}</h2>
+		<div class="flex flex-col gap-8">
+			{credits.map((author) => (
+				<div class="flex items-center gap-5">
+					<img src={author.avatar} alt={author.name} class="w-14 h-14 md:w-16 md:h-16 rounded-full" />
+					<div class="flex flex-col gap-2">
+						<a href={author.url} target="_blank" rel="noopener noreferrer" class="self-start text-2xl md:text-3xl font-hand hover:text-white/70 transition-colors">{author.name}</a>
+						{author.packs.map((pack) => (
+							<a href={pack.url} target="_blank" rel="noopener noreferrer" class="self-start text-xs md:text-sm tracking-[0.15em] text-white/60 hover:text-white transition-colors">
+								{pack.use} · {pack.name}
+							</a>
+						))}
+					</div>
+				</div>
+			))}
+		</div>
+		<span class="text-xs md:text-sm tracking-[0.3em] text-white/50">{t("about.credits.thanks")}</span>
+	</aside>
+
 	<div class="fixed top-6 right-6 z-20 flex gap-4">
 		<button
 			id="btn-toggle-flight"
@@ -144,6 +186,21 @@ const t = useTranslations(lang);
 
 	.snap-container {
 		scrollbar-width: none;
+	}
+
+	/* 整层不挡滚动，只有链接能点；没显示时连链接一起藏掉 */
+	.credits {
+		opacity: var(--credits, 0);
+		visibility: hidden;
+		pointer-events: none;
+	}
+
+	.credits[data-shown] {
+		visibility: visible;
+	}
+
+	.credits a {
+		pointer-events: auto;
 	}
 
 	.snap-container::-webkit-scrollbar {

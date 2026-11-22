@@ -7,10 +7,6 @@ import type { Speeder } from './types';
 const MODEL_URL = '/models/craft_speederD.glb';
 /** 模型机头朝 -z，长约 2 */
 const SCALE = 0.08;
-/** 绕太阳的圆轨道：在黄道面上，比第一颗行星（3）更靠里，避开镜头倒退的那条线 */
-const ORBIT_RADIUS = 2.4;
-/** 一圈约 20 秒，逆时针（从上往下看） */
-const ANGULAR_SPEED = 0.3;
 
 /**
  * 从窗外飞过的路线（桌面端，太阳在画面左边）：[NDC x, NDC y, 离镜头深度]。
@@ -36,8 +32,6 @@ export function createSpeeder(scene: THREE.Scene): Speeder {
   const object = new THREE.Group();
   const materials = new Set<THREE.Material>();
   let disposed = false;
-  let angle = Math.random() * Math.PI * 2;
-  // 一直在飞，引擎常开
   const flames = createEngineFlames(SPEEDER_NOZZLES, 1);
   let time = 0;
 
@@ -74,12 +68,6 @@ export function createSpeeder(scene: THREE.Scene): Speeder {
 
   const ahead = new THREE.Vector3();
   const up = new THREE.Vector3();
-  const orbit = (): void => {
-    object.up.set(0, 1, 0);
-    object.position.set(Math.cos(angle), 0, -Math.sin(angle)).multiplyScalar(ORBIT_RADIUS);
-    ahead.set(-Math.sin(angle), 0, -Math.cos(angle)).add(object.position);
-    object.lookAt(ahead);
-  };
 
   const curve = new THREE.CubicBezierCurve3(new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3());
   const controls = [curve.v0, curve.v1, curve.v2, curve.v3];
@@ -106,7 +94,7 @@ export function createSpeeder(scene: THREE.Scene): Speeder {
     object.lookAt(ahead);
   };
 
-  orbit();
+  object.visible = false;
   scene.add(object);
 
   return {
@@ -114,16 +102,12 @@ export function createSpeeder(scene: THREE.Scene): Speeder {
     update: (delta, camera, fly) => {
       time += delta;
       flames.update(1, time);
-      if (fly === undefined) {
-        object.visible = true;
-        angle += ANGULAR_SPEED * delta;
-        orbit();
+      if (fly === undefined || fly <= 0 || fly >= 1) {
+        object.visible = false;
         return;
       }
-      object.visible = fly > 0 && fly < 1;
-      if (object.visible) {
-        flyBy(camera, fly);
-      }
+      object.visible = true;
+      flyBy(camera, fly);
     },
     dispose: () => {
       disposed = true;

@@ -47,14 +47,17 @@ export const GLASS_ONWARD_SHIFT = (MAN_FOLLOW + MEET_SHIFT + ONWARD_SHIFT) * MAN
 
 /**
  * 最后一段（0~1）：镜头接着往右走，走廊尽头一块斜着的黑块把画面整个盖住（COVERED 时盖满）；
- * 盖住时走廊偷偷换成飞船，从 REVEAL 开始黑块淡掉，飞船从大缩到小，像镜头再次拉远
+ * 盖住时走廊偷偷换成飞船，中间黑着的这段放借物表；从 REVEAL 开始黑块淡掉，飞船从大缩到小，像镜头再次拉远
  */
-export const ENDING_COVERED = 0.45;
-const ENDING_REVEAL = 0.55;
+export const ENDING_COVERED = 0.4;
+const ENDING_REVEAL = 0.545;
 const ENDING_CLEAR = 0.75;
 /** 引擎点火：黑块快淡完时点着，拉远途中推到全开 */
-const ENDING_IGNITE = 0.65;
-const ENDING_FULL_THRUST = 0.9;
+const ENDING_IGNITE = 0.635;
+const ENDING_FULL_THRUST = 0.91;
+/** 借物表：黑块快盖满时就淡入，盖满时已经完全显示；黑块开始淡掉时才跟着淡出 */
+const CREDITS_IN = 0.04;
+const CREDITS_OUT = 0.08;
 /** 黑块前沿的斜率：地板往上每高 1，前沿往画面右边退多少 */
 export const END_SLANT = 1;
 /** 飞船长度（按半屏宽）：刚露出来时、拉远以后 */
@@ -190,6 +193,12 @@ export function computeStairPose(walked: number, layout: WalkLayout): StairPose 
     z: -v,
     rotationY: -Math.PI / 2 * smoothstep(turn),
   };
+}
+
+/** 借物表的不透明度：整个黑屏都在，前后各搭一点黑块盖过来、淡掉的过程 */
+export function creditsOpacity(t: number): number {
+  return smoothstep((t - ENDING_COVERED + CREDITS_IN) / CREDITS_IN)
+    * smoothstep((ENDING_REVEAL + CREDITS_OUT - t) / CREDITS_OUT);
 }
 
 /** 最后一段：走到尽头、换飞船、再拉远 */

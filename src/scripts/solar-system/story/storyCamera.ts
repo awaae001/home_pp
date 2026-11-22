@@ -41,10 +41,8 @@ export function createStoryCamera(
   const offset = new THREE.Vector3();
   let sunDepth = 0;
   let path: WalkPath = { enter: 0, follow: 0, meet: 0, onward: 0, pull: 0 };
-  let walk = 0;
-  let fly = 0;
-  let pull = 0;
-  let ending = 0;
+  /** 平滑后的滚动进度：走路、飞船、远拉、尽头都从它算，快速回滚时也按顺序一段段退回去 */
+  let story = 0;
   let lastKind: keyof typeof ABOUT_SCREEN | undefined;
   let lastFov = 0;
   let lastAspect = 0;
@@ -97,17 +95,14 @@ export function createStoryCamera(
 
       // 滚多少走多少，带一点平滑
       const follow = 1 - Math.exp(-(progress > 1 ? INSIDE_FOLLOW_RATE : FOLLOW_RATE) * delta);
-      const flyGoal = clamp01((progress - 3 - screens.walk) / screens.fly);
-      const pullGoal = clamp01((progress - 3 - screens.walk - screens.fly) / screens.pull);
+      story = followScalar(story, progress, follow);
+      const fly = clamp01((story - 3 - screens.walk) / screens.fly);
+      const pullT = clamp01((story - 3 - screens.walk - screens.fly) / screens.pull);
       // 飞船飞过、镜头远拉时他都接着往前走
-      const walkGoal = clamp01((progress - 3) / screens.walk) * (path.enter + path.follow + path.meet)
-        + flyGoal * path.onward + pullGoal * path.pull;
-      walk = followScalar(walk, walkGoal, follow);
-      fly = followScalar(fly, flyGoal, follow);
-      const pullTo = smoothstep(pullGoal) * PULL_EXTRA;
-      pull = followScalar(pull, pullTo, follow);
-      const endingGoal = clamp01((progress - 3 - screens.walk - screens.fly - screens.pull) / screens.ending);
-      ending = followScalar(ending, endingGoal, follow);
+      const walk = clamp01((story - 3) / screens.walk) * (path.enter + path.follow + path.meet)
+        + fly * path.onward + pullT * path.pull;
+      const pull = smoothstep(pullT) * PULL_EXTRA;
+      const ending = clamp01((story - 3 - screens.walk - screens.fly - screens.pull) / screens.ending);
 
       camera.position.lerp(wantPosition, follow);
       camera.quaternion.slerp(wantRotation, follow);
@@ -131,7 +126,7 @@ export function createStoryCamera(
         pull,
         recede: FINAL_DISTANCE / (FINAL_DISTANCE + pull),
         ending,
-        moving: walk !== walkGoal || fly !== flyGoal || pull !== pullTo || ending !== endingGoal
+        moving: story !== progress
           || camera.position.distanceToSquared(wantPosition) > 1e-6
           || 1 - Math.abs(camera.quaternion.dot(wantRotation)) > 1e-7,
         zoom: inside ? sunDepth / (sunDepth + back) : 1,
