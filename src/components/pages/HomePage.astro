@@ -165,6 +165,71 @@ const t = useTranslations(lang);
 		const flightModeLabel = document.getElementById('flight-mode-label');
 		const mainContent = document.getElementById('main-content');
 		const mainMask = document.getElementById('main-mask');
+		const btnStoryFreeze = document.getElementById('btn-story-freeze');
+		const storyFreezeLabel = document.getElementById('story-freeze-label');
+
+		const updateStoryFreezeVisibility = () => {
+			if (!btnStoryFreeze || !mainContent) {
+				return;
+			}
+			const page = mainContent.scrollTop / Math.max(mainContent.clientHeight, 1);
+			const visible = page >= 0.99
+				&& (mainContent.style.pointerEvents !== 'none' || btnStoryFreeze.dataset.frozen === 'true');
+			btnStoryFreeze.style.opacity = visible ? '1' : '0';
+			btnStoryFreeze.style.pointerEvents = visible ? 'auto' : 'none';
+		};
+
+		if (btnStoryFreeze) {
+			const setFrozen = (frozen: boolean) => {
+				btnStoryFreeze.dataset.frozen = String(frozen);
+				if (storyFreezeLabel) {
+					storyFreezeLabel.textContent = frozen ? '恢复剧情' : '自由视角';
+				}
+				window.dispatchEvent(new CustomEvent('solar-story-freeze', { detail: { frozen } }));
+				updateStoryFreezeVisibility();
+			};
+			btnStoryFreeze.addEventListener('click', () => {
+				setFrozen(btnStoryFreeze.dataset.frozen !== 'true');
+			});
+			document.addEventListener('astro:before-swap', () => {
+				if (btnStoryFreeze.dataset.frozen === 'true') {
+					window.dispatchEvent(new CustomEvent('solar-story-freeze', { detail: { frozen: false } }));
+				}
+			}, { once: true });
+		}
+
+		updateStoryFreezeVisibility();
+
+		// 舱内男人和飞船没就绪前锁住滚动，避免提前进 #about 看到空场景
+		if (mainContent) {
+			const setStoryLocked = (locked: boolean) => {
+				mainContent.dataset.storyLocked = String(locked);
+				mainContent.style.overflowY = locked ? 'hidden' : '';
+				if (locked) {
+					mainContent.scrollTop = 0;
+				}
+			};
+			setStoryLocked(true);
+			import('../../scripts/solar-system/modelLoader')
+				.then(({ whenStoryModelsReady }) => whenStoryModelsReady())
+				.catch(() => undefined)
+				.finally(() => setStoryLocked(false));
+
+			const blockAbout = (event: Event) => {
+				if (mainContent.dataset.storyLocked !== 'true') {
+					return;
+				}
+				const target = event.target as Element | null;
+				if (target?.closest('a[href="#about"]')) {
+					event.preventDefault();
+				}
+			};
+			mainContent.addEventListener('click', blockAbout, true);
+			document.addEventListener('astro:before-swap', () => {
+				mainContent.removeEventListener('click', blockAbout, true);
+				mainContent.style.overflowY = '';
+			}, { once: true });
+		}
 		const progress = document.getElementById('scroll-progress');
 		const indicator = document.getElementById('scroll-indicator');
 		const percentageText = document.getElementById('scroll-percentage');
@@ -179,10 +244,12 @@ const t = useTranslations(lang);
 				progress.style.opacity = page > 3 ? '1' : '0';
 				indicator.style.height = `${percent}%`;
 				percentageText.textContent = `${Math.round(percent)}%`;
+				updateStoryFreezeVisibility();
 			};
 
 			mainContent.addEventListener('scroll', updateScroll, { passive: true });
 			updateScroll();
+			updateStoryFreezeVisibility();
 		}
 
 		if (btnWebsite && btnBack && btnReset && btnToggleFlight && mainContent && mainMask) {
@@ -214,6 +281,7 @@ const t = useTranslations(lang);
 				btnToggleFlight.style.pointerEvents = 'auto';
 				btnReset.style.opacity = '1';
 				btnReset.style.pointerEvents = 'auto';
+				updateStoryFreezeVisibility();
 			});
 
 			btnToggleFlight.addEventListener('click', () => {
@@ -233,6 +301,7 @@ const t = useTranslations(lang);
 				btnToggleFlight.style.pointerEvents = 'none';
 				btnReset.style.opacity = '0';
 				btnReset.style.pointerEvents = 'none';
+				updateStoryFreezeVisibility();
 			});
 		}
 

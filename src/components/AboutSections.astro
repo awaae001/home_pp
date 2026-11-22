@@ -1,4 +1,5 @@
 ---
+import { Icon } from 'astro-icon/components';
 import { useTranslations, type Lang } from '../i18n/utils';
 
 interface Props {
@@ -11,11 +12,32 @@ const t = useTranslations(lang);
 const WALK_SCREENS = 2.8;
 /** 走完以后飞船从窗外飞过占几屏 */
 const FLY_SCREENS = 1;
-/** 玻璃上的字：at 是窗户还没挪时字左边在玻璃上的位置（NDC），1 就是刚好在画面右边外 */
-const glassTexts = [
-	{ at: '1', title: t('about.walk.far'), caption: t('about.walk.lunch') },
+/** 飞船飞过以后镜头远拉占几屏 */
+const PULL_SCREENS = 1.5;
+/** 他下楼以后镜头走到走廊尽头被黑块盖住、换成飞船再拉远占几屏 */
+const ENDING_SCREENS = 2;
+/** 玻璃上的字：at 是窗户还没挪时字左边在玻璃上的位置（NDC），1 就是刚好在画面右边外；
+    big 是大字，gap 是另起一段，scale 是整块放大（远拉时走廊会缩小，先放大一点） */
+type Line = { text: string; big?: boolean; gap?: boolean };
+const glassTexts: { at: string; top: string; small?: boolean; scale?: number; lines: Line[] }[] = [
+	{ at: '1', top: '22%', lines: [{ text: t('about.walk.far'), big: true }, { text: t('about.walk.lunch') }] },
 	// 跟拍结束、对面的人走来时才滑进画面
-	{ at: 'calc(1 + var(--deck-follow))', title: t('about.meet.far'), caption: t('about.meet.words') },
+	{ at: 'calc(1 + var(--deck-follow))', top: '22%', lines: [{ text: t('about.meet.far'), big: true }, { text: t('about.meet.words') }] },
+	// 飞船飞过时，单独写在下方玻璃上；和上一句的间距取一半
+	{ at: 'calc(1 + var(--deck-follow) + 0.5)', top: '54%', small: true, lines: [{ text: t('about.meet.plan') }, { text: t('about.meet.going') }] },
+	// 镜头远拉时从右边滑进来，跟着走廊一起缩小，最后停在画面中间附近
+	{
+		at: 'calc(var(--deck-onward) + 0.6)',
+		top: '22%',
+		scale: 1.8,
+		lines: [
+			{ text: t('about.pull.stories') },
+			{ text: t('about.pull.join') },
+			{ text: t('about.pull.day'), gap: true },
+			{ text: t('about.pull.hexo') },
+			{ text: t('about.pull.code'), big: true, gap: true },
+		],
+	},
 ];
 ---
 
@@ -23,12 +45,24 @@ const glassTexts = [
      第二、三屏镜头倒退进舱，文字跟着太阳缩小（--zoom）；
      之后 WALK_SCREENS 屏男人走进来，窗户往左挪，对面走来另一个他擦肩而过；
      再 FLY_SCREENS 屏飞船从窗外飞过；
+     再 PULL_SCREENS 屏他接着走，镜头远拉，太阳不变、走廊缩小（--recede）；
+     再 ENDING_SCREENS 屏镜头走到走廊尽头被黑块盖住，偷偷换成飞船再拉远（--glass-ink 让玻璃上的字淡掉）；
      卡片和玻璃上的字跟着窗户移出（--deck-shift） -->
-<div id="about-track" class="relative w-full" style={`height: ${(3 + WALK_SCREENS + FLY_SCREENS) * 100}dvh`} data-walk-screens={WALK_SCREENS} data-fly-screens={FLY_SCREENS}>
+<div id="about-track" class="relative w-full" style={`height: ${(3 + WALK_SCREENS + FLY_SCREENS + PULL_SCREENS + ENDING_SCREENS) * 100}dvh`} data-walk-screens={WALK_SCREENS} data-fly-screens={FLY_SCREENS} data-pull-screens={PULL_SCREENS} data-ending-screens={ENDING_SCREENS}>
 	<div id="about" class="absolute top-0 h-dvh w-full snap-center"></div>
 	<!-- 比一屏高的吸附区域内可以自由停留 -->
 	<div class="absolute top-0 h-full w-full snap-start" aria-hidden="true"></div>
 	<div class="sticky top-0 h-dvh w-full overflow-hidden">
+		<!-- dev 用：冻结剧情动画，把视角交回用户 -->
+		<button
+			id="btn-story-freeze"
+			type="button"
+			data-frozen="false"
+			class="story-freeze absolute left-6 top-6 z-30 px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-lg backdrop-blur-sm border border-white/20 transition-all duration-300 opacity-0 pointer-events-none hover:scale-105 cursor-pointer flex items-center gap-2"
+		>
+			<Icon name="mdi:orbit" class="w-4 h-4" />
+			<span id="story-freeze-label">自由视角</span>
+		</button>
 		<div id="about-stage" class="about-stage h-full w-full flex flex-col items-center justify-end pb-[16dvh] md:justify-center md:pb-0 md:pl-[50%]">
 			<div class="relative flex items-center gap-5 text-white">
 				<!-- 进舱以后卡片变成 HUD，下面这条是投影源 -->
@@ -40,12 +74,22 @@ const glassTexts = [
 				</div>
 			</div>
 		</div>
-		{glassTexts.map(({ at, title, caption }) => (
-			<div class="glass-text absolute top-[22%] flex flex-col gap-3 md:gap-5 whitespace-nowrap" style={`--at: ${at}`}>
-				<p class="invert-text text-lg md:text-4xl font-light tracking-[0.15em] md:tracking-[0.3em]" style="--ink: 0.85">{title}</p>
-				<p class="invert-text text-xs md:text-sm tracking-[0.2em]" style="--ink: 0.45">{caption}</p>
-			</div>
-		))}
+		<div class="glass-layer absolute inset-0">
+			{glassTexts.map(({ at, top, small, scale = 1, lines }) => (
+				<div class={`glass-text absolute flex flex-col whitespace-nowrap ${small ? 'gap-1' : lines.length > 2 ? 'gap-1 md:gap-2' : 'gap-3 md:gap-5'}`} style={`--at: ${at}; --k: ${scale}; top: ${top}`}>
+					{lines.filter(({ text }) => text).map(({ text, big, gap }) => (
+						<p
+							class:list={[
+								'invert-text',
+								big && !small ? 'text-lg md:text-4xl font-light tracking-[0.15em] md:tracking-[0.3em]' : 'text-xs md:text-sm tracking-[0.2em]',
+								gap && 'mt-3 md:mt-5',
+							]}
+							style={`--ink: ${small ? 0.6 : big ? 0.85 : 0.45}`}
+						>{text}</p>
+					))}
+				</div>
+			))}
+		</div>
 	</div>
 </div>
 
@@ -91,9 +135,17 @@ const glassTexts = [
 		-webkit-background-clip: text;
 	}
 
+	/* 远拉时整面玻璃往画面中心缩 */
+	.glass-layer {
+		opacity: var(--glass-ink, 1);
+		transform: scale(var(--recede, 1));
+		transform-origin: 50% 50%;
+	}
+
 	/* 写在玻璃上：和窗户同速，不模糊，男人从字前面走过 */
 	.glass-text {
 		left: calc(50% + var(--at) * 50%);
-		transform: translateX(calc(var(--deck-shift, 0) * -50vw));
+		transform: translateX(calc(var(--deck-shift, 0) * -50vw)) scale(var(--k, 1));
+		transform-origin: 0 0;
 	}
 </style>

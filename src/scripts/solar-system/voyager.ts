@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { disposeObject } from './dispose';
+import { cloneModel, loadModel } from './modelLoader';
 import {
   createFlybyTrajectory,
   createGuidePoints,
@@ -12,20 +11,6 @@ const FLIGHT_DURATION = 900;
 const START_TIME = 2;
 const DISH_AXIS = new THREE.Vector3(0, 1, 0);
 const VOYAGER_MODEL_URL = '/models/Voyager.glb';
-
-let voyagerTemplate: Promise<THREE.Object3D> | undefined;
-
-function loadVoyagerTemplate(): Promise<THREE.Object3D> {
-  voyagerTemplate ??= new GLTFLoader()
-    .loadAsync(VOYAGER_MODEL_URL)
-    .then(({ scene }) => scene)
-    .catch((error: unknown) => {
-      voyagerTemplate = undefined;
-      throw error;
-    });
-
-  return voyagerTemplate;
-}
 
 export interface VoyagerController {
   readonly guideLine: THREE.Line;
@@ -71,9 +56,9 @@ export function createVoyagerController(scene: THREE.Scene): VoyagerController {
   root.add(guideLine, mainLight, model);
   scene.add(root);
 
-  const ready = loadVoyagerTemplate()
-    .then((template) => {
-      const loadedVoyager = template.clone(true);
+  const ready = loadModel(VOYAGER_MODEL_URL)
+    .then(({ scene: template }) => {
+      const loadedVoyager = cloneModel(template);
       if (disposed) {
         return;
       }
@@ -130,7 +115,9 @@ export function createVoyagerController(scene: THREE.Scene): VoyagerController {
         voyager = null;
       }
       scene.remove(root);
-      disposeObject(root);
+      // Voyager 几何来自共享模板；这里只清理自己创建的轨迹线
+      guideLine.geometry.dispose();
+      (guideLine.material as THREE.Material).dispose();
     },
   };
 }

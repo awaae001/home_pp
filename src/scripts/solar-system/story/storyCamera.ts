@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import type { ObservationDeck, WalkPath } from './observationDeck';
+import { cameraTangents, clamp01, followScalar, isDesktop, smoothstep } from './math';
+import { ENDING_COVERED } from './path';
+import type { ObservationDeck, StoryCamera, WalkPath } from './types';
 
-const DESKTOP_BREAKPOINT = 768;
 const FOLLOW_RATE = 5;
 /** 进舱以后跟得更紧 */
 const INSIDE_FOLLOW_RATE = 10;
@@ -19,37 +20,10 @@ const PULLBACK_FAR = 1;
 const WINDOW_GAP = 0.1;
 const PANE_DISTANCE = PULLBACK - WINDOW_GAP;
 const FINAL_DISTANCE = PULLBACK_FAR - WINDOW_GAP;
+/** 飞船飞过以后走廊往窗外推多远：主镜头不动，太阳和星星不变，只有走廊远去 */
+const PULL_EXTRA = 0.7;
 /** 第 3 镜里地板和窗脚的交线在画面上的高度（NDC） */
 const FLOOR_NDC = -0.6;
-
-const ease = (t: number): number => {
-  const c = THREE.MathUtils.clamp(t, 0, 1);
-  return c * c * (3 - 2 * c);
-};
-
-export interface StoryFrame {
-  /** 镜头是否仍在移动 */
-  readonly moving: boolean;
-  /** 太阳所在平面的缩放（倒退时 < 1），用来让文字跟着太阳一起变小 */
-  readonly zoom: number;
-  /** 镜头已经在倒退线上，可以显示窗框 */
-  readonly inside: boolean;
-  /** 镜头退到玻璃后面的程度 0~1，用来淡入玻璃模糊 */
-  readonly glass: number;
-  /** 男人从起点走了多远（世界单位） */
-  readonly walk: number;
-  /** 飞船从窗外飞过的进度 0~1 */
-  readonly fly: number;
-}
-
-export interface StoryCamera {
-  /**
-   * progress：0 全景 → 1 关于我 → 2 倒退进舱内 → 3 继续往后收，看到地板
-   * → 3 + walkScreens 男人走进画面，舱往左挪，对面走来另一个他擦肩而过
-   * → 3 + walkScreens + flyScreens 飞船从窗外飞过，他接着往前走
-   */
-  readonly update: (progress: number, delta: number, walkScreens: number, flyScreens: number) => StoryFrame;
-}
 
 const FORWARD = new THREE.Vector3(0, 0, -1);
 const BACKWARD = new THREE.Vector3(0, 0, 1);
@@ -66,12 +40,14 @@ export function createStoryCamera(
   const wantRotation = new THREE.Quaternion();
   const offset = new THREE.Vector3();
   let sunDepth = 0;
-  let path: WalkPath = { enter: 0, follow: 0, meet: 0, onward: 0 };
+  let path: WalkPath = { enter: 0, follow: 0, meet: 0, onward: 0, pull: 0 };
   let walk = 0;
   let fly = 0;
+  let pull = 0;
+  let ending = 0;
   let lastKind: keyof typeof ABOUT_SCREEN | undefined;
-  let lastProjectionX = 0;
-  let lastProjectionY = 0;
+  let lastFov = 0;
+  let lastAspect = 0;
 
   const layout = (kind: keyof typeof ABOUT_SCREEN, tanH: number, tanV: number): void => {
     const [sx, sy] = ABOUT_SCREEN[kind];
@@ -93,42 +69,45 @@ export function createStoryCamera(
       paneDistance: PANE_DISTANCE,
       finalDistance: FINAL_DISTANCE,
       floorNdc: FLOOR_NDC,
+      pull: PULL_EXTRA,
     });
   };
 
   return {
-    update: (progress, delta, walkScreens, flyScreens) => {
-      const kind = window.innerWidth >= DESKTOP_BREAKPOINT ? 'desktop' : 'mobile';
-      const projection = camera.projectionMatrix.elements;
-      const projectionX = projection[0];
-      const projectionY = projection[5];
-      if (kind !== lastKind || projectionX !== lastProjectionX || projectionY !== lastProjectionY) {
+    update: (progress, delta, screens) => {
+      const kind = isDesktop() ? 'desktop' : 'mobile';
+      if (kind !== lastKind || camera.fov !== lastFov || camera.aspect !== lastAspect) {
         lastKind = kind;
-        lastProjectionX = projectionX;
-        lastProjectionY = projectionY;
-        // 投影矩阵的缩放倒数，就是单位深度下的半宽和半高。
-        layout(kind, 1 / projectionX, 1 / projectionY);
+        lastFov = camera.fov;
+        lastAspect = camera.aspect;
+        const { tanH, tanV } = cameraTangents(camera);
+        layout(kind, tanH, tanV);
       }
 
       if (progress <= 1) {
-        const t = ease(progress);
+        const t = smoothstep(progress);
         wantPosition.lerpVectors(PANORAMA, ABOUT_POSITION, t);
         wantRotation.slerpQuaternions(panoramaRotation, aboutRotation, t);
       } else {
         // 沿视线倒退，1 → 3 一条缓动，中点正好是 PULLBACK
-        const back = ease((progress - 1) / 2) * PULLBACK_FAR;
+        const back = smoothstep((progress - 1) / 2) * PULLBACK_FAR;
         wantPosition.copy(ABOUT_POSITION).addScaledVector(pullbackAxis, back);
         wantRotation.copy(aboutRotation);
       }
 
       // 滚多少走多少，带一点平滑
       const follow = 1 - Math.exp(-(progress > 1 ? INSIDE_FOLLOW_RATE : FOLLOW_RATE) * delta);
-      const flyGoal = THREE.MathUtils.clamp((progress - 3 - walkScreens) / flyScreens, 0, 1);
-      // 飞船飞过时他接着往前走
-      const walkGoal = THREE.MathUtils.clamp((progress - 3) / walkScreens, 0, 1) * (path.enter + path.follow + path.meet)
-        + flyGoal * path.onward;
-      walk = Math.abs(walkGoal - walk) < 1e-5 ? walkGoal : THREE.MathUtils.lerp(walk, walkGoal, follow);
-      fly = Math.abs(flyGoal - fly) < 1e-5 ? flyGoal : THREE.MathUtils.lerp(fly, flyGoal, follow);
+      const flyGoal = clamp01((progress - 3 - screens.walk) / screens.fly);
+      const pullGoal = clamp01((progress - 3 - screens.walk - screens.fly) / screens.pull);
+      // 飞船飞过、镜头远拉时他都接着往前走
+      const walkGoal = clamp01((progress - 3) / screens.walk) * (path.enter + path.follow + path.meet)
+        + flyGoal * path.onward + pullGoal * path.pull;
+      walk = followScalar(walk, walkGoal, follow);
+      fly = followScalar(fly, flyGoal, follow);
+      const pullTo = smoothstep(pullGoal) * PULL_EXTRA;
+      pull = followScalar(pull, pullTo, follow);
+      const endingGoal = clamp01((progress - 3 - screens.walk - screens.fly - screens.pull) / screens.ending);
+      ending = followScalar(ending, endingGoal, follow);
 
       camera.position.lerp(wantPosition, follow);
       camera.quaternion.slerp(wantRotation, follow);
@@ -145,10 +124,14 @@ export function createStoryCamera(
 
       return {
         inside,
-        glass: inside ? THREE.MathUtils.clamp((back - WINDOW_GAP) / PANE_DISTANCE, 0, 1) : 0,
+        // 被黑块盖住时走廊换成了飞船，玻璃也没了，窗外不再模糊
+        glass: inside && ending < ENDING_COVERED ? clamp01((back - WINDOW_GAP) / PANE_DISTANCE) : 0,
         walk,
         fly,
-        moving: walk !== walkGoal || fly !== flyGoal
+        pull,
+        recede: FINAL_DISTANCE / (FINAL_DISTANCE + pull),
+        ending,
+        moving: walk !== walkGoal || fly !== flyGoal || pull !== pullTo || ending !== endingGoal
           || camera.position.distanceToSquared(wantPosition) > 1e-6
           || 1 - Math.abs(camera.quaternion.dot(wantRotation)) > 1e-7,
         zoom: inside ? sunDepth / (sunDepth + back) : 1,

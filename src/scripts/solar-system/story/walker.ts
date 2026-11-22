@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { cloneModel, loadModel } from '../modelLoader';
+import type { Walker, WalkerStage } from './types';
 
 /*
  * 舱内行走的男人：Quaternius 的 Smooth Male Casual（CC0）。
@@ -15,27 +15,6 @@ const WALK_SPEED = 1.3;
 const STRIDE_WIDTH = 0.9;
 const WALK_CLIP = 'Man_Walk';
 
-export interface WalkerStage {
-  /** 站在地板上的高度 */
-  readonly floorY: number;
-  /** 离窗口平面往舱里多远（局部 -z） */
-  readonly z: number;
-  readonly height: number;
-  /** 起点、终点（局部 x） */
-  readonly fromX: number;
-  readonly toX: number;
-}
-
-export interface Walker {
-  readonly object: THREE.Object3D;
-  /** 一个人在画面上多宽（世界单位），用来摆起点 */
-  readonly strideFor: (height: number) => number;
-  readonly setStage: (stage: WalkerStage) => void;
-  /** progress 0 → 1：从起点走到终点 */
-  readonly update: (progress: number) => void;
-  readonly dispose: () => void;
-}
-
 export function createWalker(): Walker {
   const object = new THREE.Group();
   // 地板的光带、砖缝是半透明的，男人也放进半透明队列，才能排在它们后面画
@@ -44,9 +23,14 @@ export function createWalker(): Walker {
   let walk: THREE.AnimationAction | undefined;
   let lastTime = -1;
   let stage: WalkerStage | undefined;
+  let disposed = false;
 
-  new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(MODEL_URL).then((gltf) => {
-    const model = gltf.scene;
+  loadModel(MODEL_URL).then(({ scene, animations }) => {
+    if (disposed) {
+      return;
+    }
+    // 共用一份模板：第二个男人拿克隆，几何和动画都不重复下载
+    const model = cloneModel(scene);
     model.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
         const mesh = child as THREE.Mesh;
@@ -60,7 +44,7 @@ export function createWalker(): Walker {
     object.add(model);
 
     mixer = new THREE.AnimationMixer(model);
-    const clip = gltf.animations.find((a) => a.name === WALK_CLIP);
+    const clip = animations.find((a) => a.name === WALK_CLIP);
     if (clip) {
       walk = mixer.clipAction(clip).play();
       walk.timeScale = 0;
@@ -98,9 +82,11 @@ export function createWalker(): Walker {
       mixer.update(0);
     },
     dispose: () => {
+      disposed = true;
       mixer?.stopAllAction();
       material.dispose();
-      object.traverse((child) => (child as THREE.Mesh).geometry?.dispose());
+      // 几何属于共享模板，只把自己从场景里摘掉
+      object.removeFromParent();
     },
   };
 }

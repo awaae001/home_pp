@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { disposeObject } from './dispose';
+import { isDesktop } from './math';
+import { cloneModel, loadModel } from '../modelLoader';
+import { SPEEDER_NOZZLES, createEngineFlames } from './engineFlame';
+import type { Speeder } from './types';
 
 const MODEL_URL = '/models/craft_speederD.glb';
 /** 模型机头朝 -z，长约 2 */
@@ -21,7 +23,6 @@ const FLY_PATH = [
   [-0.15, 0.1, 1.7],
   [-0.1, 1.5, 1.9],
 ] as const;
-const DESKTOP_BREAKPOINT = 768;
 
 /** 按原材料名上平涂色，受太阳点光源照亮 */
 const COLORS: Record<string, number> = {
@@ -31,25 +32,40 @@ const COLORS: Record<string, number> = {
   metalRed: 0xff3d2e,
 };
 
-export interface Speeder {
-  readonly object: THREE.Object3D;
-  /** fly 为 undefined 时绕太阳转；否则由剧情控制，0~1 之外藏起来 */
-  readonly update: (delta: number, camera: THREE.PerspectiveCamera, fly?: number) => void;
-  readonly dispose: () => void;
-}
-
 export function createSpeeder(scene: THREE.Scene): Speeder {
   const object = new THREE.Group();
+  const materials = new Set<THREE.Material>();
+  let disposed = false;
   let angle = Math.random() * Math.PI * 2;
+  // 一直在飞，引擎常开
+  const flames = createEngineFlames(SPEEDER_NOZZLES, 1);
+  let time = 0;
 
-  new GLTFLoader().loadAsync(MODEL_URL).then(({ scene: model }) => {
+  loadModel(MODEL_URL).then(({ scene: template }) => {
+    if (disposed) {
+      return;
+    }
+    const model = cloneModel(template);
+    const palette = new Map<string, THREE.MeshStandardMaterial>();
     model.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
-        const mesh = child as THREE.Mesh;
-        const name = (mesh.material as THREE.Material).name;
-        mesh.material = new THREE.MeshStandardMaterial({ color: COLORS[name] ?? COLORS.metal, roughness: 0.7, flatShading: true });
+      if (!(child as THREE.Mesh).isMesh) {
+        return;
       }
+      const mesh = child as THREE.Mesh;
+      const name = (mesh.material as THREE.Material).name;
+      let material = palette.get(name);
+      if (!material) {
+        material = new THREE.MeshStandardMaterial({
+          color: COLORS[name] ?? COLORS.metal,
+          roughness: 0.7,
+          flatShading: true,
+        });
+        palette.set(name, material);
+        materials.add(material);
+      }
+      mesh.material = material;
     });
+    model.add(flames.object);
     // 机头转到 +z，lookAt 时朝着前进方向
     model.rotation.y = Math.PI;
     model.scale.setScalar(SCALE);
@@ -71,7 +87,7 @@ export function createSpeeder(scene: THREE.Scene): Speeder {
   const layoutPath = (camera: THREE.PerspectiveCamera): void => {
     const tanH = 1 / camera.projectionMatrix.elements[0];
     const tanV = 1 / camera.projectionMatrix.elements[5];
-    const desktop = window.innerWidth >= DESKTOP_BREAKPOINT;
+    const desktop = isDesktop();
     FLY_PATH.forEach(([x, y, depth], i) => {
       // 手机端太阳在上：(x, y) → (y, -x)
       const [sx, sy] = desktop ? [x, y] : [y, -x];
@@ -96,6 +112,8 @@ export function createSpeeder(scene: THREE.Scene): Speeder {
   return {
     object,
     update: (delta, camera, fly) => {
+      time += delta;
+      flames.update(1, time);
       if (fly === undefined) {
         object.visible = true;
         angle += ANGULAR_SPEED * delta;
@@ -108,8 +126,12 @@ export function createSpeeder(scene: THREE.Scene): Speeder {
       }
     },
     dispose: () => {
+      disposed = true;
       scene.remove(object);
-      disposeObject(object);
+      object.clear();
+      // 几何属于共享模板，只清理自己新建的材质
+      materials.forEach((material) => material.dispose());
+      flames.dispose();
     },
   };
 }

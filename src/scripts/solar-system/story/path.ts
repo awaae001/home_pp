@@ -1,0 +1,220 @@
+import * as THREE from 'three';
+import { clamp01, easeOutCubic, smoothstep } from './math';
+import type {
+  EndingState,
+  Stair,
+  StairPose,
+  WalkLayout,
+  WalkLayoutInput,
+  WalkState,
+} from './types';
+
+/** 男人站在离镜头多远（占最终镜头到窗口距离的比例）、多高（占画面高度）、停在画面哪里（NDC x） */
+const MAN_DEPTH = 0.66;
+const MAN_HEIGHT = 0.55;
+const MAN_STOP = -0.45;
+/** 舱往左挪多远（占半屏宽） */
+const MAN_FOLLOW = 2;
+/** 舱挪动时男人比窗户快一点，最后停在这里（NDC x） */
+const MAN_END = 0.4;
+/** 跟拍结束后舱接着往左挪多远（占半屏宽），他钉在画面右边继续走 */
+const MEET_SHIFT = 1.5;
+/** 飞船飞过时他接着往前走，舱接着往左挪多远（占半屏宽），速度和前面差不多 */
+const ONWARD_SHIFT = 1.8;
+/** 镜头远拉时他还在走，舱接着往左挪多远（占半屏宽） */
+const PULL_SHIFT = 2.7;
+/** 对面的人和他同时出发、同样步速，在这一段的这个位置擦肩而过 */
+const PASS_AT = 0.3;
+/** 对面的人比他离窗户近一点（占他到镜头距离的比例），擦肩时在他身后 */
+const OTHER_BEHIND = 0.1;
+/** 楼梯（按男人身高）：多宽、多深、多陡、几级、底下平台多长、井口往窗那边让出多少 */
+const STAIR_WIDTH = 0.6;
+const STAIR_DEPTH = 1.3;
+const STAIR_SLOPE = Math.tan(THREE.MathUtils.degToRad(40));
+const STAIR_STEPS = 10;
+const STAIR_LANDING = 0.3;
+const STAIR_BACK = 0.1;
+/** 走到底以后再往地板下面钻多远，保证整个人都被地板挡住 */
+const STAIR_BEYOND = 0.5;
+/** 远拉进行到这里时，他走到脚下那根带红刻度的窗棂前，转身朝镜头走下楼梯 */
+const STAIR_AT = 0.25;
+/** 转身用多长的路（按身高） */
+const TURN = 0.2;
+
+/** 跟拍结束时玻璃往左挪了多少（NDC），用来摆后面玻璃上的字 */
+export const GLASS_FOLLOW_SHIFT = MAN_FOLLOW * MAN_DEPTH;
+export const GLASS_ONWARD_SHIFT = (MAN_FOLLOW + MEET_SHIFT + ONWARD_SHIFT) * MAN_DEPTH;
+
+/**
+ * 最后一段（0~1）：镜头接着往右走，走廊尽头一块斜着的黑块把画面整个盖住（COVERED 时盖满）；
+ * 盖住时走廊偷偷换成飞船，从 REVEAL 开始黑块淡掉，飞船从大缩到小，像镜头再次拉远
+ */
+export const ENDING_COVERED = 0.45;
+const ENDING_REVEAL = 0.55;
+const ENDING_CLEAR = 0.75;
+/** 引擎点火：黑块快淡完时点着，拉远途中推到全开 */
+const ENDING_IGNITE = 0.65;
+const ENDING_FULL_THRUST = 0.9;
+/** 黑块前沿的斜率：地板往上每高 1，前沿往画面右边退多少 */
+export const END_SLANT = 1;
+/** 飞船长度（按半屏宽）：刚露出来时、拉远以后 */
+const SHIP_NEAR = 2.5;
+const SHIP_FAR = 1;
+
+/** 按最终镜头把整条走廊、楼梯和两个人的路线算出来 */
+export function createWalkLayout({
+  tanH,
+  tanV,
+  finalDistance,
+  floorNdc,
+  pullExtra,
+  strideFor,
+  unit,
+  ticks,
+}: WalkLayoutInput): WalkLayout {
+  const floorY = finalDistance * tanV * floorNdc;
+  const glassHalfWidth = finalDistance * tanH;
+
+  // 局部 x 和画面左右是反的（窗口绕 y 转了半圈）
+  const distance = finalDistance * MAN_DEPTH;
+  const height = MAN_HEIGHT * 2 * distance * tanV;
+  const halfWidth = distance * tanH;
+  const fromX = halfWidth + strideFor(height);
+  const stopX = -MAN_STOP * halfWidth;
+  const enter = fromX - stopX;
+  const follow = MAN_FOLLOW * halfWidth;
+  const driftLength = (MAN_END - MAN_STOP) * halfWidth;
+
+  const meet = MEET_SHIFT * halfWidth;
+  const onward = ONWARD_SHIFT * halfWidth;
+  const pull = PULL_SHIFT * halfWidth;
+  const walkLength = enter + follow + meet + onward + pull;
+
+  const z = -(finalDistance - distance);
+  const pullEnd = fromX - walkLength - driftLength;
+
+  // 楼梯口在红刻度那根窗棂脚下，顺着地砖往镜头这边下去
+  const depth = STAIR_DEPTH * height;
+  const run = depth / STAIR_SLOPE;
+  const top = -z;
+  const end = top + run + STAIR_LANDING * height;
+  const downLength = end + STAIR_BEYOND * height - top;
+  // 挑离 STAIR_AT 那一刻他脚下最近的刻度，而且走到以后剩下的路够他走完楼梯
+  const target = pullEnd + (1 - STAIR_AT) * pull;
+  const marks = ticks.map((x) => x * unit).filter((x) => x >= pullEnd + downLength);
+  const stairX = marks.reduce(
+    (best, x) => (Math.abs(x - target) < Math.abs(best - target) ? x : best),
+    marks[0] ?? target,
+  );
+  const toStair = fromX - stairX;
+  const turnLength = TURN * height;
+  const half = STAIR_WIDTH * height / 2;
+  const stair: Stair = {
+    x0: stairX - half,
+    x1: stairX + half,
+    back: top - STAIR_BACK * height,
+    top,
+    end,
+    run,
+    depth,
+    steps: STAIR_STEPS,
+  };
+
+  // 走廊尽头：远拉结束时刚好在画面右边外；窗玻璃那一层上，画面半宽 seenX、地板往上到画面顶 seenY
+  const cameraX = enter - walkLength;
+  const seenX = (finalDistance + pullExtra) * tanH;
+  const seenY = (finalDistance + pullExtra) * tanV;
+  const xEnd = cameraX - seenX * 1.2;
+  // 斜前沿扫过整个画面（画面顶那一角最后盖上）还要挪多远
+  const approach = cameraX - xEnd + seenX + END_SLANT * (seenY - floorY) + seenX * 0.1;
+
+  // 对面的人从开头就在走、一直走到最后：倒推出发点，让他在 PASS_AT 正好走到他身边
+  const passX = pullEnd + pull + onward + (1 - PASS_AT) * meet;
+  const otherFrom = passX - (enter + follow + PASS_AT * meet);
+
+  return {
+    floorY,
+    glassHalfWidth,
+    height,
+    z,
+    otherZ: z + OTHER_BEHIND * distance,
+    fromX,
+    toStair,
+    downLength,
+    turnLength,
+    walkLength,
+    enter,
+    follow,
+    driftLength,
+    stair,
+    walkPath: { enter, follow, meet, onward, pull },
+    otherFrom,
+    xEnd,
+    approach,
+    shipNear: SHIP_NEAR * seenX,
+    shipFar: SHIP_FAR * seenX,
+  };
+}
+
+/** 走廊挪到哪、两个人各走到哪 */
+export function computeWalkState(distance: number, layout: WalkLayout): WalkState {
+  // 局部 +x 是画面左边；舱挪多少他就多走多少，再加一点领先量，领先量两头都缓
+  const t = clamp01((distance - layout.enter) / layout.follow);
+  const trackX = THREE.MathUtils.clamp(distance - layout.enter, 0, layout.walkLength - layout.enter);
+  const walked = Math.min(distance, layout.enter) + trackX + layout.driftLength * smoothstep(t);
+
+  return {
+    trackX,
+    walked,
+    walkerProgress: Math.min(walked / (layout.toStair + layout.downLength), 1),
+    otherProgress: clamp01(distance / layout.walkLength),
+    glassShift: trackX / layout.glassHalfWidth,
+  };
+}
+
+/** 走到楼梯口以后：停在窗棂脚下，转身朝镜头，顺着台阶往下 */
+export function computeStairPose(walked: number, layout: WalkLayout): StairPose | undefined {
+  const turned = walked - layout.toStair;
+  if (turned <= 0) {
+    return undefined;
+  }
+
+  const { stair } = layout;
+  const v = stair.top + Math.min(turned, layout.downLength);
+  const down = clamp01((v - stair.top) / stair.run);
+  const turn = clamp01(turned / layout.turnLength);
+
+  return {
+    x: (stair.x0 + stair.x1) / 2,
+    y: layout.floorY - down * stair.depth,
+    z: -v,
+    rotationY: -Math.PI / 2 * smoothstep(turn),
+  };
+}
+
+/** 最后一段：走到尽头、换飞船、再拉远 */
+export function computeEndingState(t: number, layout: WalkLayout): EndingState {
+  // 接着 walk 的位置继续往右走，直到黑块盖满
+  const trackX = t > 0
+    ? layout.walkLength - layout.enter + layout.approach * Math.min(t / ENDING_COVERED, 1)
+    : 0;
+
+  // 盖满以后偷偷换：走廊、男人都收掉，换成飞船
+  const swapped = t >= ENDING_COVERED;
+  const clear = clamp01((t - ENDING_REVEAL) / (ENDING_CLEAR - ENDING_REVEAL));
+
+  // 黑块淡掉时镜头正停在船头：机头在画面中间，船身往左伸；
+  // 接着飞船从大缩到小、船身挪回画面中间，像镜头从船头往后拉远
+  const back = clamp01((t - ENDING_REVEAL) / (1 - ENDING_REVEAL));
+  const eased = easeOutCubic(back);
+  const shipLength = THREE.MathUtils.lerp(layout.shipNear, layout.shipFar, eased);
+
+  return {
+    trackX,
+    swapped,
+    clear,
+    shipLength,
+    shipX: shipLength / 2 * (1 - eased),
+    thrust: clamp01((t - ENDING_IGNITE) / (ENDING_FULL_THRUST - ENDING_IGNITE)),
+  };
+}

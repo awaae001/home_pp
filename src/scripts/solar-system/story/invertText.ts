@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { SUN_RADIUS } from './celestialObjects';
+import { SUN_RADIUS } from '../celestialObjects';
+import type { InvertText } from './types';
 
 /** 太阳在画面上一个方向的中心和半径（像素）：a 是相机空间里这个方向的坐标，depth 是到镜头的深度 */
 function sunSpan(a: number, depth: number, tanHalf: number, size: number): [center: number, radius: number] {
@@ -21,10 +22,6 @@ function sunOnScreen(camera: THREE.PerspectiveCamera): [x: number, y: number, rx
   const [x, rx] = sunSpan(sun.x, -sun.z, 1 / projection[0], window.innerWidth);
   const [y, ry] = sunSpan(-sun.y, -sun.z, 1 / projection[5], window.innerHeight);
   return [x, y, rx, ry];
-}
-
-export interface InvertText {
-  readonly update: (camera: THREE.PerspectiveCamera) => void;
 }
 
 /** 文字压在太阳上的部分变黑：把太阳的椭圆换算到每段文字自己的坐标里，写进 --sun */
