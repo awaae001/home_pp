@@ -124,6 +124,11 @@ const credits = [
 		<span class="text-xs md:text-sm tracking-[0.3em] text-white/50">{t("about.credits.thanks")}</span>
 	</aside>
 
+	<!-- 结尾那两句话：镜头往后退时从它们旁边穿过，压在舱内那层画布上面；文案里的换行就是分段 -->
+	{(["about.ending.words", "about.ending.dull"] as const).map((key) => (
+		<p class="ending-words invert-text fixed z-[22] whitespace-pre text-center leading-normal text-2xl md:text-5xl font-light tracking-[0.2em] md:tracking-[0.3em]" style="--ink: 0.9" aria-hidden="true">{t(key)}</p>
+	))}
+
 	<div class="fixed top-6 right-6 z-20 flex gap-4">
 		<button
 			id="btn-toggle-flight"
@@ -197,6 +202,15 @@ const credits = [
 
 	.credits[data-shown] {
 		visibility: visible;
+	}
+
+	/* 位置、缩放、不透明度都由脚本每帧给出（NDC，y 朝上） */
+	.ending-words {
+		left: 50%;
+		top: 50%;
+		opacity: var(--words, 0);
+		transform: translate(calc(var(--words-x, 0) * 50vw), calc(var(--words-y, 0) * -50dvh)) translate(-50%, -50%) scale(var(--words-scale, 0));
+		pointer-events: none;
 	}
 
 	.credits a {

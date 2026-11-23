@@ -10,6 +10,8 @@ import {
   computeStairPose,
   computeWalkState,
   createWalkLayout,
+  endingWords,
+  retreatWords,
   pullDistance,
   walkDistance,
 } from './path';
@@ -35,6 +37,8 @@ const MASK_AREA = 0.005;
 const SHIP_URL = '/models/Insurgent.glb';
 /** 机头朝画面右边（局部 -x），再往镜头这边（局部 -z）偏一点，从前右方看飞船 */
 const SHIP_POSE = new THREE.Euler(0, -Math.PI / 2 - SHIP_YAW, 0);
+
+const NO_WORDS = { x: 0, y: 0, scale: 0, opacity: 0 };
 
 type EndBlock = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 
@@ -157,7 +161,7 @@ export function createObservationDeck(canvas: HTMLCanvasElement): ObservationDec
     },
     update: (beats) => {
       if (!layout) {
-        return { shift: 0, recede: 1 };
+        return { shift: 0, recede: 1, words: [NO_WORDS, NO_WORDS] };
       }
 
       const walked = computeWalkState(walkDistance(beats, layout.walkPath), layout);
@@ -174,21 +178,22 @@ export function createObservationDeck(canvas: HTMLCanvasElement): ObservationDec
       const pull = pullDistance(beats.pull, layout);
       root.position.copy(center).addScaledVector(outward, pull);
 
-      const { ending } = beats;
-      const end = computeEndingState(ending, layout);
-      if (ending > 0) {
+      const end = computeEndingState(beats, layout);
+      if (beats.ending > 0) {
         track.position.x = end.trackX;
       }
       corridor.object.visible = stairwell.visible = walker.object.visible = other.object.visible = !end.swapped;
-      ship.object.visible = end.swapped;
+      // 飞出画面以后镜头还在往后退，别让它又露出来
+      ship.object.visible = end.swapped && !end.gone;
       ship.object.scale.setScalar(end.shipLength);
-      ship.object.position.set(end.shipX, end.shipY, 0);
+      ship.object.position.set(end.shipX, end.shipY, end.shipZ);
       endBlock.material.opacity = 1 - end.clear;
       endBlock.visible = end.clear < 1;
       thrust = end.swapped ? end.thrust : 0;
       return {
         shift: track.position.x / layout.glassHalfWidth,
         recede: layout.finalDistance / (layout.finalDistance + pull),
+        words: [endingWords(beats, layout.sunLimb, layout.sunSide), retreatWords(beats.retreat, layout.sunSide)],
       };
     },
     render: (camera) => {

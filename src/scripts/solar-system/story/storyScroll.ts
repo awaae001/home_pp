@@ -5,7 +5,7 @@ import { createObservationDeck } from './observationDeck';
 import { ENDING_COVERED, GLASS_FOLLOW_SHIFT, GLASS_ONWARD_SHIFT, creditsOpacity, glassInkOpacity } from './path';
 import { createSpeeder } from './speeder';
 import { createStoryCamera } from './storyCamera';
-import type { StoryBeats, StoryScreens } from './types';
+import type { EndingWords, StoryBeats, StoryScreens } from './types';
 
 /*
  * 滚动剧情的统一入口：读滚动进度 → 平滑 → 切成各段 → 交给镜头、观景窗、飞船和网页上的字。
@@ -44,20 +44,23 @@ function readScreens(track: HTMLElement | null): StoryScreens {
     fly: read(track?.dataset.flyScreens, 1),
     pull: read(track?.dataset.pullScreens, 1),
     ending: read(track?.dataset.endingScreens, 1),
+    retreat: read(track?.dataset.retreatScreens, 1),
   };
 }
 
-/** 第 3 屏以后按 走路 → 飞船 → 远拉 → 尽头 一段段排 */
+/** 第 3 屏以后按 走路 → 飞船 → 远拉 → 尽头 → 后退 一段段排 */
 function storyBeats(story: number, screens: StoryScreens): StoryBeats {
   const at = story - INTRO_SCREENS;
   const flyAt = screens.walk;
   const pullAt = flyAt + screens.fly;
   const endingAt = pullAt + screens.pull;
+  const retreatAt = endingAt + screens.ending;
   return {
     walk: ramp(at, 0, flyAt),
     fly: ramp(at, flyAt, pullAt),
     pull: ramp(at, pullAt, endingAt),
-    ending: ramp(at, endingAt, endingAt + screens.ending),
+    ending: ramp(at, endingAt, retreatAt),
+    retreat: ramp(at, retreatAt, retreatAt + screens.retreat),
   };
 }
 
@@ -69,6 +72,7 @@ export function createStoryScroll(
   const scroller = document.getElementById('main-content');
   const aboutStage = document.getElementById('about-stage');
   const credits = document.getElementById('credits');
+  const endingTexts = [...document.querySelectorAll<HTMLElement>('.ending-words')];
   const screens = readScreens(document.getElementById('about-track'));
   const invertText = createInvertText(document.querySelectorAll<HTMLElement>('.invert-text'));
   const speeder = createSpeeder(scene);
@@ -84,16 +88,28 @@ export function createStoryScroll(
   let fly: number | undefined;
   let active = true;
 
+  /** 结尾那两句话：没出场时缩成 0，invertText 会跳过它 */
+  const showWords = (all: readonly EndingWords[] | undefined): void => {
+    endingTexts.forEach((text, i) => {
+      const words = all?.[i];
+      const set = (name: string, value: number) => text.style.setProperty(name, value.toFixed(4));
+      set('--words', words?.opacity ?? 0);
+      set('--words-scale', words && words.opacity > 0 ? words.scale : 0);
+      set('--words-x', words?.x ?? 0);
+      set('--words-y', words?.y ?? 0);
+    });
+  };
+
   const play = (delta: number): boolean => {
     const progress = scroller ? scroller.scrollTop / Math.max(scroller.clientHeight, 1) : 0;
     // 滚多少走多少，带一点平滑
     const follow = 1 - Math.exp(-(progress > 1 ? INSIDE_FOLLOW_RATE : FOLLOW_RATE) * delta);
     story = followScalar(story, progress, follow);
     const beats = storyBeats(story, screens);
-    const shot = storyCamera.update(progress, follow, beats.ending);
+    const shot = storyCamera.update(progress, follow, beats);
 
     deck.setVisible(shot.inside);
-    const { shift, recede } = deck.update(beats);
+    const { shift, recede, words } = deck.update(beats);
     fly = shot.inside ? beats.fly : undefined;
 
     aboutStage?.style.setProperty('--zoom', shot.zoom.toFixed(4));
@@ -106,6 +122,7 @@ export function createStoryScroll(
     const shown = shot.inside ? creditsOpacity(beats.ending) : 0;
     setRootVar('--credits', shown);
     credits?.toggleAttribute('data-shown', shown > 0);
+    showWords(shot.inside ? words : undefined);
 
     return story !== progress || shot.moving;
   };
@@ -117,6 +134,7 @@ export function createStoryScroll(
     setRootVar('--glass', 0);
     setRootVar('--credits', 0);
     credits?.removeAttribute('data-shown');
+    showWords(undefined);
   };
 
   return {

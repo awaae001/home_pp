@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import type { Vector2Like } from 'three';
-import { clamp01, easeOutCubic, ramp, smoothstep } from './math';
+import { clamp01, ramp, smoothstep } from './math';
 import type {
   EndingState,
+  EndingWords,
   StoryBeats,
   Stair,
   StairPose,
@@ -55,9 +56,6 @@ export const GLASS_ONWARD_SHIFT = (MAN_FOLLOW + MEET_SHIFT + ONWARD_SHIFT) * MAN
 export const ENDING_COVERED = 0.4;
 const ENDING_REVEAL = 0.545;
 const ENDING_CLEAR = 0.75;
-/** 引擎点火：黑块快淡完时点着，拉远途中推到全开 */
-const ENDING_IGNITE = 0.635;
-const ENDING_FULL_THRUST = 0.91;
 /** 借物表：黑块快盖满时就淡入，盖满时已经完全显示；黑块开始淡掉时才跟着淡出 */
 const CREDITS_IN = 0.04;
 const CREDITS_OUT = 0.08;
@@ -74,6 +72,39 @@ export const SHIP_YAW = THREE.MathUtils.degToRad(35);
 const SHIP_ON_SUN = 0.5;
 /** 拉远时主镜头同时变焦到几倍：飞船越拉越小，太阳反而越涨越大 */
 const ENDING_LENS = 3;
+/** 那句话放在哪：镜头退到飞船看上去这么长（按半屏宽）时正好从它旁边穿过 */
+const WORDS_PASS = 0.35;
+/** 穿过以后，字从这么大缩到这么大的途中淡入 */
+const WORDS_FADE_FROM = 8;
+const WORDS_FADE_TO = 3;
+/** 那句话停在太阳对面那半边的正中间（NDC，变焦后的画面） */
+const WORDS_ON_DARK = 0.5;
+/**
+ * 飞船拉远以后镜头不停，接着沿视线一路往后退（retreat 0~1）：
+ * 途中飞船点火飞出画面、视角恢复，那句话淡掉，再从第二句话旁边退过去。
+ * 画面一直按同样的速度往小里缩：视角恢复和镜头后退加起来，每屏缩的倍数和飞船拉远时一样（每屏约 e^3.6），
+ * 所以这段的屏数要和 AboutSections 里一起改
+ */
+/** 后退开始时镜头到飞船的距离（最终镜头到窗口 + 走廊推远），按它算后退的缩放 */
+const RETREAT_FROM = 1.6;
+/** 一路退多远（世界单位），退到能看见整个太阳系 */
+const RETREAT_FAR = 38;
+/** 这段一共缩了多少（对数）：视角恢复 + 镜头后退 */
+const RETREAT_ZOOM = Math.log(ENDING_LENS) + Math.log(1 + RETREAT_FAR / RETREAT_FROM);
+/** 前面这段视角恢复和镜头后退各占一半速度，之后只剩后退 */
+const UNZOOM_END = 2 * Math.log(ENDING_LENS) / RETREAT_ZOOM;
+/** 点火推到全开 */
+const IGNITE_FULL = 0.12;
+/** 从起步到飞出画面 */
+const LAUNCH_GO = 0.05;
+const LAUNCH_OUT = 0.4;
+/** 顺着机头飞多远（按变焦前的半屏宽，镜头退得越远飞得越远），够它飞出画面 */
+const LAUNCH_RUN = 1.4;
+/** 那句话淡掉的这一段 */
+const WORDS_GONE_FROM = 0.35;
+const WORDS_GONE_TO = 0.5;
+/** 第二句话摆在后退路上，镜头退过这么远（世界单位）时从它旁边穿过 */
+const DULL_AT = 2.6;
 
 /** 按最终镜头把整条走廊、楼梯和两个人的路线算出来 */
 export function createWalkLayout({
@@ -226,31 +257,91 @@ export function creditsOpacity(t: number): number {
 /** 玻璃上那些字的不透明度 */
 export const glassInkOpacity = (t: number): number => 1 - ramp(t, 0, GLASS_INK_FADE);
 
-/** 飞船拉远的进度：黑块开始淡掉时从 0 起步，快进慢出 */
-const endingBack = (t: number): number => easeOutCubic(ramp(t, ENDING_REVEAL, 1));
+/** 飞船拉远的进度：黑块开始淡掉时起步，匀速，结束时接上镜头往后退 */
+const endingBack = (t: number): number => ramp(t, ENDING_REVEAL, 1);
+
+/** 飞船在画面上多长（按半屏宽） */
+const shipSeen = (eased: number): number => SHIP_NEAR * (SHIP_FAR / SHIP_NEAR) ** eased;
+
+interface EndingView {
+  readonly lens: number;
+  readonly x: number;
+  readonly y: number;
+}
+
+const lensAt = (eased: number, sunLimb: Vector2Like): EndingView => (
+  { lens: ENDING_LENS ** eased, x: sunLimb.x * eased, y: sunLimb.y * eased }
+);
 
 /**
  * 最后一段主镜头的变焦：放大 lens 倍，画面中心（原画面的 NDC）跟着挪到太阳边缘，
- * 拉远结束时太阳边缘正好在画面中间，太阳占半个画面
+ * 拉远结束时太阳边缘正好在画面中间，太阳占半个画面；接着往后退时再恢复到原来的视角
  */
-export function endingView(t: number, sunLimb: Vector2Like): { lens: number; x: number; y: number } {
-  const eased = endingBack(t);
-  return { lens: ENDING_LENS ** eased, x: sunLimb.x * eased, y: sunLimb.y * eased };
+export function endingView({ ending, retreat }: StoryBeats, sunLimb: Vector2Like): EndingView {
+  return lensAt(endingBack(ending) * (1 - ramp(retreat, 0, UNZOOM_END)), sunLimb);
 }
 
-/** 最后一段：走到尽头、换飞船、再拉远 */
-export function computeEndingState(t: number, layout: WalkLayout): EndingState {
+/** 拉远以后镜头又往后退了多远（世界单位）：总缩放匀速，扣掉视角恢复那部分，剩下的交给后退 */
+export function retreatDistance(retreat: number): number {
+  const zoom = RETREAT_ZOOM * retreat - Math.log(ENDING_LENS) * ramp(retreat, 0, UNZOOM_END);
+  return RETREAT_FROM * Math.expm1(zoom);
+}
+
+/** 字从身边穿过以后，从这么大缩到这么大的途中淡入 */
+const passOpacity = (pass: number): number => (pass > 0 ? smoothstep(ramp(pass, WORDS_FADE_FROM, WORDS_FADE_TO)) : 0);
+
+/**
+ * 结尾那句话（NDC 位置、缩放、不透明度）：它早就摆在那里，镜头往后退时从它旁边穿过，
+ * 它从画面外涌进来、越缩越小，停在太阳对面；接着跟着视角恢复、镜头后退一起缩，然后淡掉
+ */
+export function endingWords(beats: StoryBeats, sunLimb: Vector2Like, sunSide: Vector2Like): EndingWords {
+  const away = 1 / shipSeen(endingBack(beats.ending)) - 1 / WORDS_PASS;
+  const pass = away > 0 ? (1 / SHIP_FAR - 1 / WORDS_PASS) / away : 0;
+  // 先按拉远结束时的变焦画面摆好，换回原画面，再跟着镜头后退往画面中心缩，最后换成这一帧的画面
+  const settled = lensAt(1, sunLimb);
+  const view = endingView(beats, sunLimb);
+  const recede = RETREAT_FROM / (RETREAT_FROM + retreatDistance(beats.retreat));
+  const fullX = (-sunSide.x * WORDS_ON_DARK * pass / settled.lens + settled.x) * recede;
+  const fullY = (-sunSide.y * WORDS_ON_DARK * pass / settled.lens + settled.y) * recede;
+  return {
+    x: (fullX - view.x) * view.lens,
+    y: (fullY - view.y) * view.lens,
+    scale: pass / settled.lens * recede * view.lens,
+    opacity: passOpacity(pass) * (1 - smoothstep(ramp(beats.retreat, WORDS_GONE_FROM, WORDS_GONE_TO))),
+  };
+}
+
+/** 第二句话：摆在后退的路上，镜头从它旁边退过去，最后停在太阳对面 */
+export function retreatWords(retreat: number, sunSide: Vector2Like): EndingWords {
+  const depth = retreatDistance(retreat) - DULL_AT;
+  const pass = depth > 0 ? (RETREAT_FAR - DULL_AT) / depth : 0;
+  return {
+    x: -sunSide.x * WORDS_ON_DARK * pass,
+    y: -sunSide.y * WORDS_ON_DARK * pass,
+    scale: pass,
+    opacity: passOpacity(pass),
+  };
+}
+
+/** 最后一段：走到尽头、换飞船、再拉远；镜头接着往后退时点火飞出画面 */
+export function computeEndingState({ ending: t, retreat }: StoryBeats, layout: WalkLayout): EndingState {
   // 接着走路结束的位置继续往右走，直到黑块盖满
   const trackX = layout.walkLength - layout.enter + layout.approach * Math.min(t / ENDING_COVERED, 1);
 
   // 黑块淡掉时镜头正停在船头：机头在画面中间，船身往左伸；
   // 接着飞船从大缩到小、挪到太阳前面，像镜头从船头往后拉远。下面先按最终画面（NDC）算
   const eased = endingBack(t);
-  const view = endingView(t, layout.sunLimb);
-  const seen = SHIP_NEAR * (SHIP_FAR / SHIP_NEAR) ** eased;
+  // 飞船摆在世界里，起飞时恢复视角不影响它的位置
+  const view = lensAt(eased, layout.sunLimb);
+  const seen = shipSeen(eased);
   const nose = seen / 2 * Math.cos(SHIP_YAW) * (1 - eased);
   const x = layout.sunSide.x * SHIP_ON_SUN * eased - nose;
   const y = layout.sunSide.y * SHIP_ON_SUN * eased;
+
+  // 顺着机头（画面右边偏向镜头，局部 -x、-z）越飞越快；镜头退得越远，要飞得越远才出得了画面
+  const launched = ramp(retreat, LAUNCH_GO, LAUNCH_OUT);
+  const behind = 1 + retreatDistance(retreat) / RETREAT_FROM;
+  const run = LAUNCH_RUN * layout.seenX * launched ** 2 * behind;
 
   // 换回变焦前的画面，再换成窗口平面上的长度（局部 +x 是画面左边）
   return {
@@ -259,8 +350,10 @@ export function computeEndingState(t: number, layout: WalkLayout): EndingState {
     swapped: t >= ENDING_COVERED,
     clear: ramp(t, ENDING_REVEAL, ENDING_CLEAR),
     shipLength: seen / view.lens * layout.seenX,
-    shipX: -(x / view.lens + view.x) * layout.seenX,
+    shipX: -(x / view.lens + view.x) * layout.seenX - run * Math.cos(SHIP_YAW),
     shipY: (y / view.lens + view.y) * layout.seenY,
-    thrust: ramp(t, ENDING_IGNITE, ENDING_FULL_THRUST),
+    shipZ: -run * Math.sin(SHIP_YAW),
+    gone: launched >= 1,
+    thrust: ramp(retreat, 0, IGNITE_FULL),
   };
 }

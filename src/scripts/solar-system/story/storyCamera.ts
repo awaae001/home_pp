@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { SUN_RADIUS } from '../celestialObjects';
 import { CENTER_TARGET, DEFAULT_POSITION, DESKTOP_TARGET, isDesktop } from '../scene';
 import { ramp, smoothstep } from './math';
-import { endingView } from './path';
-import type { ObservationDeck, StoryCamera } from './types';
+import { endingView, retreatDistance } from './path';
+import type { ObservationDeck, StoryBeats, StoryCamera } from './types';
 
 const SUN = CENTER_TARGET;
 /** 全景就是星图的默认视角 */
@@ -23,6 +23,9 @@ const FINAL_DISTANCE = PULLBACK_FAR - WINDOW_GAP;
 const PULL_EXTRA = 0.7;
 /** 第 3 镜里地板和窗脚的交线在画面上的高度（NDC） */
 const FLOOR_NDC = -0.6;
+
+/** 还没到结尾，不变焦 */
+const NO_ZOOM: StoryBeats = { walk: 0, fly: 0, pull: 0, ending: 0, retreat: 0 };
 
 const FORWARD = new THREE.Vector3(0, 0, -1);
 const BACKWARD = new THREE.Vector3(0, 0, 1);
@@ -90,8 +93,8 @@ export function createStoryCamera(
    * 结尾飞船拉远时主镜头同时变焦：在原画面里取一块小画面放大，中心挪到太阳边缘。
    * 按画面比例给 fullWidth / fullHeight，setViewOffset 才不会把 aspect 改掉
    */
-  const zoomTo = (ending: number): void => {
-    const view = endingView(ending, sunLimb);
+  const zoomTo = (beats: StoryBeats): void => {
+    const view = endingView(beats, sunLimb);
     if (view.lens <= 1) {
       if (camera.view?.enabled) {
         camera.clearViewOffset();
@@ -104,7 +107,7 @@ export function createStoryCamera(
   };
 
   return {
-    update: (progress, follow, ending) => {
+    update: (progress, follow, beats) => {
       const kind: ScreenKind = isDesktop() ? 'desktop' : 'mobile';
       if (kind !== lastKind || camera.fov !== lastFov || camera.aspect !== lastAspect) {
         lastKind = kind;
@@ -119,13 +122,13 @@ export function createStoryCamera(
         wantPosition.lerpVectors(PANORAMA, ABOUT_POSITION, t);
         wantRotation.slerpQuaternions(panoramaRotation, aboutRotation, t);
       } else {
-        // 沿视线倒退，1 → 3 一条缓动，中点正好是 PULLBACK
-        const back = smoothstep((progress - 1) / 2) * PULLBACK_FAR;
+        // 沿视线倒退，1 → 3 一条缓动，中点正好是 PULLBACK；飞船拉远以后接着往后退
+        const back = smoothstep((progress - 1) / 2) * PULLBACK_FAR + retreatDistance(beats.retreat);
         wantPosition.copy(ABOUT_POSITION).addScaledVector(pullbackAxis, back);
         wantRotation.copy(aboutRotation);
       }
 
-      zoomTo(ending);
+      zoomTo(beats);
       camera.position.lerp(wantPosition, follow);
       camera.quaternion.slerp(wantRotation, follow);
       // 同步 OrbitControls 的 target，切回星图时不跳
@@ -147,6 +150,6 @@ export function createStoryCamera(
           || 1 - Math.abs(camera.quaternion.dot(wantRotation)) > 1e-7,
       };
     },
-    reset: () => zoomTo(0),
+    reset: () => zoomTo(NO_ZOOM),
   };
 }

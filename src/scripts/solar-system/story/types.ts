@@ -13,6 +13,7 @@ export interface StoryScreens {
   readonly fly: number;
   readonly pull: number;
   readonly ending: number;
+  readonly retreat: number;
 }
 
 /** 第 3 屏以后各段走到了哪，都是 0~1 */
@@ -23,8 +24,10 @@ export interface StoryBeats {
   readonly fly: number;
   /** 他还在走，走廊往窗外推远，太阳和星星不变；中途他走下楼梯离场 */
   readonly pull: number;
-  /** 走到走廊尽头被黑块盖住，偷偷换成飞船，再拉远 */
+  /** 走到走廊尽头被黑块盖住，偷偷换成飞船，再拉远，途中穿过那句话 */
   readonly ending: number;
+  /** 镜头接着匀速往后退：飞船点火飞出画面、视角恢复，那句话淡掉，再穿过第二句话 */
+  readonly retreat: number;
 }
 
 export interface StoryShot {
@@ -41,9 +44,9 @@ export interface StoryShot {
 export interface StoryCamera {
   /**
    * progress：0 全景 → 1 关于我 → 2 倒退进舱内 → 3 继续往后收，看到地板，之后镜头不再动；
-   * follow 是这一帧往目标追多少，ending 用来做结尾的变焦
+   * follow 是这一帧往目标追多少，beats 用来做结尾的变焦
    */
-  readonly update: (progress: number, follow: number, ending: number) => StoryShot;
+  readonly update: (progress: number, follow: number, beats: StoryBeats) => StoryShot;
   /** 撤掉结尾的变焦 */
   readonly reset: () => void;
 }
@@ -87,6 +90,16 @@ export interface DeckState {
   readonly shift: number;
   /** 玻璃平面在画面上缩到多少，玻璃上的字跟着缩 */
   readonly recede: number;
+  /** 结尾那两句话 */
+  readonly words: readonly [EndingWords, EndingWords];
+}
+
+/** 结尾那句话在画面上的样子：位置是 NDC（y 朝上） */
+export interface EndingWords {
+  readonly x: number;
+  readonly y: number;
+  readonly scale: number;
+  readonly opacity: number;
 }
 
 export interface Stair {
@@ -193,6 +206,9 @@ export interface EndingState {
   readonly shipLength: number;
   readonly shipX: number;
   readonly shipY: number;
+  readonly shipZ: number;
+  /** 已经飞出画面 */
+  readonly gone: boolean;
   /** 引擎推力 0~1 */
   readonly thrust: number;
 }

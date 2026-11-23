@@ -3,12 +3,15 @@ import { SUN_RADIUS } from '../celestialObjects';
 import { projectionTan } from './math';
 import type { InvertText } from './types';
 
-/** 太阳在画面上一个方向的中心和半径（像素）：a 是相机空间里这个方向的坐标，depth 是到镜头的深度 */
-function sunSpan(a: number, depth: number, tanHalf: number, size: number): [center: number, radius: number] {
+/**
+ * 太阳在画面上一个方向的中心和半径（像素）：a 是相机空间里这个方向的坐标，depth 是到镜头的深度，
+ * shift 是结尾变焦时画面中心的偏移（NDC）
+ */
+function sunSpan(a: number, depth: number, tanHalf: number, shift: number, size: number): [center: number, radius: number] {
   const theta = Math.atan2(a, depth);
   const spread = Math.asin(Math.min(SUN_RADIUS / Math.hypot(a, depth), 1));
-  const low = Math.tan(theta - spread) / tanHalf;
-  const high = Math.tan(theta + spread) / tanHalf;
+  const low = Math.tan(theta - spread) / tanHalf - shift;
+  const high = Math.tan(theta + spread) / tanHalf - shift;
   return [((low + high) / 2 + 1) / 2 * size, (high - low) / 4 * size];
 }
 
@@ -20,8 +23,9 @@ function sunOnScreen(camera: THREE.PerspectiveCamera): [x: number, y: number, rx
     return undefined;
   }
   const { tanH, tanV } = projectionTan(camera);
-  const [x, rx] = sunSpan(sun.x, -sun.z, tanH, window.innerWidth);
-  const [y, ry] = sunSpan(-sun.y, -sun.z, tanV, window.innerHeight);
+  const m = camera.projectionMatrix.elements;
+  const [x, rx] = sunSpan(sun.x, -sun.z, tanH, m[8], window.innerWidth);
+  const [y, ry] = sunSpan(-sun.y, -sun.z, tanV, -m[9], window.innerHeight);
   return [x, y, rx, ry];
 }
 

@@ -16,6 +16,9 @@ const FLY_SCREENS = 1;
 const PULL_SCREENS = 1.5;
 /** 走到尽头被黑块盖住、换成飞船再拉远占几屏 */
 const ENDING_SCREENS = 2.1;
+/** 拉远以后镜头一路往后退占几屏：途中飞船点火飞出、视角恢复、那句话淡掉、再穿过第二句话；
+    和飞船拉远同样的缩放速度，改 ENDING_SCREENS 或 path.ts 里的后退距离时一起改 */
+const RETREAT_SCREENS = 1.2;
 /** 玻璃上的字：at 是窗户还没挪时字左边在玻璃上的位置（NDC），1 就是刚好在画面右边外；
     big 是大字，gap 是另起一段，scale 是整块放大（远拉时走廊会缩小，先放大一点） */
 type Line = { text: string; big?: boolean; gap?: boolean };
@@ -41,7 +44,7 @@ const glassTexts: { at: string; top: string; small?: boolean; scale?: number; li
 ];
 ---
 
-<div id="about-track" class="relative w-full" style={`height: ${(3 + WALK_SCREENS + FLY_SCREENS + PULL_SCREENS + ENDING_SCREENS) * 100}dvh`} data-walk-screens={WALK_SCREENS} data-fly-screens={FLY_SCREENS} data-pull-screens={PULL_SCREENS} data-ending-screens={ENDING_SCREENS}>
+<div id="about-track" class="relative w-full" style={`height: ${(3 + WALK_SCREENS + FLY_SCREENS + PULL_SCREENS + ENDING_SCREENS + RETREAT_SCREENS) * 100}dvh`} data-walk-screens={WALK_SCREENS} data-fly-screens={FLY_SCREENS} data-pull-screens={PULL_SCREENS} data-ending-screens={ENDING_SCREENS} data-retreat-screens={RETREAT_SCREENS}>
 	<div id="about" class="absolute top-0 h-dvh w-full snap-center"></div>
 	<!-- 比一屏高的吸附区域内可以自由停留 -->
 	<div class="absolute top-0 h-full w-full snap-start" aria-hidden="true"></div>
@@ -115,8 +118,8 @@ const glassTexts: { at: string; top: string; small?: boolean; scale?: number; li
 		mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
 	}
 
-	/* 和背景取反色：太阳椭圆（--sun，脚本每帧给出）里是黑字，外面是白字，--ink 是不透明度 */
-	.invert-text {
+	/* 和背景取反色：太阳椭圆（--sun，脚本每帧给出）里是黑字，外面是白字，--ink 是不透明度；结尾那句话在页面别处也要用 */
+	:global(.invert-text) {
 		color: transparent;
 		background-image: radial-gradient(
 			ellipse var(--sun, 0px 0px at -1px -1px),
