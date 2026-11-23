@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { CameraTangents } from './types';
 
 export const DESKTOP_BREAKPOINT = 768;
 
@@ -20,9 +19,3 @@ export const easeOutCubic = (t: number): number => 1 - (1 - clamp01(t)) ** 3;
 export const followScalar = (current: number, target: number, amount: number): number => (
   Math.abs(target - current) < 1e-5 ? target : THREE.MathUtils.lerp(current, target, amount)
 );
-
-/** 当前镜头在近平面上的半宽、半高（世界单位 / 深度） */
-export function cameraTangents(camera: THREE.PerspectiveCamera): CameraTangents {
-  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  return { tanH: tanV * camera.aspect, tanV };
-}

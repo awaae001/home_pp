@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { cameraTangents, clamp01, followScalar, isDesktop, smoothstep } from './math';
-import { ENDING_COVERED } from './path';
+import { clamp01, followScalar, isDesktop, smoothstep } from './math';
+import { SUN_RADIUS } from '../celestialObjects';
+import { ENDING_COVERED, endingView } from './path';
 import type { ObservationDeck, StoryCamera, WalkPath } from './types';
 
 const FOLLOW_RATE = 5;
@@ -46,6 +47,8 @@ export function createStoryCamera(
   let lastKind: keyof typeof ABOUT_SCREEN | undefined;
   let lastFov = 0;
   let lastAspect = 0;
+  /** 最后一镜里太阳离画面中心最近的那一点边缘（NDC） */
+  const sunLimb = new THREE.Vector2();
 
   const layout = (kind: keyof typeof ABOUT_SCREEN, tanH: number, tanV: number): void => {
     const [sx, sy] = ABOUT_SCREEN[kind];
@@ -60,6 +63,13 @@ export function createStoryCamera(
     pullbackAxis.copy(BACKWARD).applyQuaternion(aboutRotation);
     sunDepth = offset.subVectors(ABOUT_POSITION, SUN).dot(pullbackAxis);
 
+    // 太阳在最后一镜里离中心多远、张开多大角，算出它靠画面中心的边缘
+    const sunFromFinal = offset.copy(ABOUT_POSITION).addScaledVector(pullbackAxis, PULLBACK_FAR).negate().add(SUN)
+      .applyQuaternion(aboutRotation.clone().invert());
+    const limbAngle = sunFromFinal.angleTo(FORWARD) - Math.asin(SUN_RADIUS / sunFromFinal.length());
+    const side = new THREE.Vector2(sx, sy).normalize();
+    sunLimb.set(side.x / tanH, side.y / tanV).multiplyScalar(Math.tan(limbAngle));
+
     // 窗棂按第 2 镜取景，地板高度按第 3 镜取景。
     path = deck.place(offset.copy(ABOUT_POSITION).addScaledVector(pullbackAxis, WINDOW_GAP), aboutRotation, {
       tanH,
@@ -68,6 +78,8 @@ export function createStoryCamera(
       finalDistance: FINAL_DISTANCE,
       floorNdc: FLOOR_NDC,
       pull: PULL_EXTRA,
+      sunLimb,
+      sunSide: side,
     });
   };
 
@@ -78,8 +90,8 @@ export function createStoryCamera(
         lastKind = kind;
         lastFov = camera.fov;
         lastAspect = camera.aspect;
-        const { tanH, tanV } = cameraTangents(camera);
-        layout(kind, tanH, tanV);
+        const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+        layout(kind, tanV * camera.aspect, tanV);
       }
 
       if (progress <= 1) {
@@ -103,6 +115,15 @@ export function createStoryCamera(
         + fly * path.onward + pullT * path.pull;
       const pull = smoothstep(pullT) * PULL_EXTRA;
       const ending = clamp01((story - 3 - screens.walk - screens.fly - screens.pull) / screens.ending);
+
+      // 结尾飞船拉远时主镜头同时变焦：在原画面里取一块小画面放大，中心挪到太阳边缘，太阳最后占半个画面
+      const view = endingView(ending, sunLimb);
+      if (view.lens > 1) {
+        const size = 1 / view.lens;
+        camera.setViewOffset(1, 1, (view.x + 1 - size) / 2, (1 - view.y - size) / 2, size, size);
+      } else if (camera.view?.enabled) {
+        camera.clearViewOffset();
+      }
 
       camera.position.lerp(wantPosition, follow);
       camera.quaternion.slerp(wantRotation, follow);

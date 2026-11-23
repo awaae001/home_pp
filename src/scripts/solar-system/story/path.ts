@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Vector2Like } from 'three';
 import { clamp01, easeOutCubic, smoothstep } from './math';
 import type {
   EndingState,
@@ -60,9 +61,15 @@ const CREDITS_IN = 0.04;
 const CREDITS_OUT = 0.08;
 /** 黑块前沿的斜率：地板往上每高 1，前沿往画面右边退多少 */
 export const END_SLANT = 1;
-/** 飞船长度（按半屏宽）：刚露出来时、拉远以后 */
+/** 飞船在画面上的长度（按半屏宽）：刚露出来时、拉远以后（约 4% 屏宽） */
 const SHIP_NEAR = 2.5;
-const SHIP_FAR = 1;
+const SHIP_FAR = 0.08;
+/** 船身偏向镜头多少，从前右方看飞船 */
+export const SHIP_YAW = THREE.MathUtils.degToRad(35);
+/** 拉远以后飞船停在太阳那半边的正中间（NDC，沿太阳方向） */
+const SHIP_ON_SUN = 0.5;
+/** 拉远时主镜头同时变焦到几倍：飞船越拉越小，太阳反而越涨越大 */
+const ENDING_LENS = 3;
 
 /** 按最终镜头把整条走廊、楼梯和两个人的路线算出来 */
 export function createWalkLayout({
@@ -74,6 +81,8 @@ export function createWalkLayout({
   strideFor,
   unit,
   ticks,
+  sunLimb,
+  sunSide,
 }: WalkLayoutInput): WalkLayout {
   const floorY = finalDistance * tanV * floorNdc;
   const glassHalfWidth = finalDistance * tanH;
@@ -154,8 +163,10 @@ export function createWalkLayout({
     otherFrom,
     xEnd,
     approach,
-    shipNear: SHIP_NEAR * seenX,
-    shipFar: SHIP_FAR * seenX,
+    seenX,
+    seenY,
+    sunLimb,
+    sunSide,
   };
 }
 
@@ -201,6 +212,18 @@ export function creditsOpacity(t: number): number {
     * smoothstep((ENDING_REVEAL + CREDITS_OUT - t) / CREDITS_OUT);
 }
 
+/** 飞船拉远的进度：黑块开始淡掉时从 0 起步，快进慢出 */
+const endingBack = (t: number): number => easeOutCubic((t - ENDING_REVEAL) / (1 - ENDING_REVEAL));
+
+/**
+ * 最后一段主镜头的变焦：放大 lens 倍，画面中心（原画面的 NDC）跟着挪到太阳边缘，
+ * 拉远结束时太阳边缘正好在画面中间，太阳占半个画面
+ */
+export function endingView(t: number, sunLimb: Vector2Like): { lens: number; x: number; y: number } {
+  const eased = endingBack(t);
+  return { lens: ENDING_LENS ** eased, x: sunLimb.x * eased, y: sunLimb.y * eased };
+}
+
 /** 最后一段：走到尽头、换飞船、再拉远 */
 export function computeEndingState(t: number, layout: WalkLayout): EndingState {
   // 接着 walk 的位置继续往右走，直到黑块盖满
@@ -213,17 +236,22 @@ export function computeEndingState(t: number, layout: WalkLayout): EndingState {
   const clear = clamp01((t - ENDING_REVEAL) / (ENDING_CLEAR - ENDING_REVEAL));
 
   // 黑块淡掉时镜头正停在船头：机头在画面中间，船身往左伸；
-  // 接着飞船从大缩到小、船身挪回画面中间，像镜头从船头往后拉远
-  const back = clamp01((t - ENDING_REVEAL) / (1 - ENDING_REVEAL));
-  const eased = easeOutCubic(back);
-  const shipLength = THREE.MathUtils.lerp(layout.shipNear, layout.shipFar, eased);
+  // 接着飞船从大缩到小、挪到太阳前面，像镜头从船头往后拉远。下面先按最终画面（NDC）算
+  const eased = endingBack(t);
+  const view = endingView(t, layout.sunLimb);
+  const seen = SHIP_NEAR * (SHIP_FAR / SHIP_NEAR) ** eased;
+  const nose = seen / 2 * Math.cos(SHIP_YAW) * (1 - eased);
+  const x = layout.sunSide.x * SHIP_ON_SUN * eased - nose;
+  const y = layout.sunSide.y * SHIP_ON_SUN * eased;
 
+  // 换回变焦前的画面，再换成窗口平面上的长度（局部 +x 是画面左边）
   return {
     trackX,
     swapped,
     clear,
-    shipLength,
-    shipX: shipLength / 2 * (1 - eased),
+    shipLength: seen / view.lens * layout.seenX,
+    shipX: -(x / view.lens + view.x) * layout.seenX,
+    shipY: (y / view.lens + view.y) * layout.seenY,
     thrust: clamp01((t - ENDING_IGNITE) / (ENDING_FULL_THRUST - ENDING_IGNITE)),
   };
 }

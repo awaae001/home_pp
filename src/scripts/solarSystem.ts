@@ -286,6 +286,10 @@ export async function initSolarSystem(
       document.documentElement.style.setProperty('--credits', '0');
       credits?.removeAttribute('data-shown');
       deck.setVisible(false);
+      // 剧情结尾的变焦不带到星图里
+      if (context.camera.view?.enabled) {
+        context.camera.clearViewOffset();
+      }
       if (cameraMode.kind === 'free') {
         flightControls.update(delta);
       }

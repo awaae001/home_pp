@@ -4,7 +4,7 @@ import { cloneModel, loadModel } from '../modelLoader';
 import { INSURGENT_NOZZLES, createEngineFlames } from './engineFlame';
 import { createStairwell } from './stairwell';
 import { createWalker } from './walker';
-import { END_SLANT, computeEndingState, computeStairPose, computeWalkState, createWalkLayout } from './path';
+import { END_SLANT, SHIP_YAW, computeEndingState, computeStairPose, computeWalkState, createWalkLayout } from './path';
 import type { ObservationDeck, WalkLayout } from './types';
 
 export { GLASS_FOLLOW_SHIFT, GLASS_ONWARD_SHIFT } from './path';
@@ -195,8 +195,8 @@ const BLOCK_COLOR = 0x05070a;
 const MASK_AREA = 0.005;
 /** 换上的飞船：Quaternius 的 Insurgent，机头朝 +z */
 const SHIP_URL = '/models/Insurgent.glb';
-/** 飞船正侧面对着镜头，机头朝画面右边（局部 -x） */
-const SHIP_POSE = new THREE.Euler(0, -Math.PI / 2, 0);
+/** 机头朝画面右边（局部 -x），再往镜头这边（局部 -z）偏一点，从前右方看飞船 */
+const SHIP_POSE = new THREE.Euler(0, -Math.PI / 2 - SHIP_YAW, 0);
 
 /** 走廊尽头：xEnd 往画面右边（局部 -x）都是实心的黑块，前沿下面竖直、地板往上斜着退开，占满走廊进深 */
 function createEndBlock(xEnd: number, floorY: number, depth: number, material: THREE.Material): THREE.Mesh {
@@ -268,7 +268,7 @@ export function createObservationDeck(canvas: HTMLCanvasElement): ObservationDec
   resize();
 
   return {
-    place: (at, rotation, { tanH, tanV, paneDistance, finalDistance, floorNdc, pull: pullExtra }) => {
+    place: (at, rotation, { tanH, tanV, paneDistance, finalDistance, floorNdc, pull: pullExtra, sunLimb, sunSide }) => {
       const next = createWalkLayout({
         tanH,
         tanV,
@@ -278,6 +278,8 @@ export function createObservationDeck(canvas: HTMLCanvasElement): ObservationDec
         strideFor: walker.strideFor,
         unit: room.unit(paneDistance * tanH),
         ticks: TICKS,
+        sunLimb,
+        sunSide,
       });
       layout = next;
 
@@ -339,7 +341,7 @@ export function createObservationDeck(canvas: HTMLCanvasElement): ObservationDec
       blockMaterial.opacity = 1 - state.clear;
       endBlock.visible = state.clear < 1;
       ship.scale.setScalar(state.shipLength);
-      ship.position.x = state.shipX;
+      ship.position.set(state.shipX, state.shipY, 0);
       thrust = state.swapped ? state.thrust : 0;
       return track.position.x / layout.glassHalfWidth;
     },

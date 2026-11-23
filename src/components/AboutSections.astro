@@ -41,13 +41,6 @@ const glassTexts: { at: string; top: string; small?: boolean; scale?: number; li
 ];
 ---
 
-<!-- 关于我：桌面端太阳在左、文字在右，手机端太阳在上、文字在下。
-     第二、三屏镜头倒退进舱，文字跟着太阳缩小（--zoom）；
-     之后 WALK_SCREENS 屏男人走进来，窗户往左挪，对面走来另一个他擦肩而过；
-     再 FLY_SCREENS 屏飞船从窗外飞过；
-     再 PULL_SCREENS 屏他接着走，镜头远拉，太阳不变、走廊缩小（--recede）；
-     再 ENDING_SCREENS 屏镜头走到走廊尽头被黑块盖住，偷偷换成飞船再拉远（--glass-ink 让玻璃上的字淡掉）；
-     卡片和玻璃上的字跟着窗户移出（--deck-shift） -->
 <div id="about-track" class="relative w-full" style={`height: ${(3 + WALK_SCREENS + FLY_SCREENS + PULL_SCREENS + ENDING_SCREENS) * 100}dvh`} data-walk-screens={WALK_SCREENS} data-fly-screens={FLY_SCREENS} data-pull-screens={PULL_SCREENS} data-ending-screens={ENDING_SCREENS}>
 	<div id="about" class="absolute top-0 h-dvh w-full snap-center"></div>
 	<!-- 比一屏高的吸附区域内可以自由停留 -->

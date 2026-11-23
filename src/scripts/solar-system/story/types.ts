@@ -3,6 +3,7 @@ import type {
   Object3D,
   PerspectiveCamera,
   Quaternion,
+  Vector2Like,
   Vector3,
 } from 'three';
 
@@ -54,6 +55,10 @@ export interface DeckLayout {
   readonly floorNdc: number;
   /** 走廊最后往窗外推多远，用来摆走廊尽头 */
   readonly pull: number;
+  /** 最后一镜里太阳靠画面中心的边缘（NDC），结尾变焦往这里推 */
+  readonly sunLimb: Vector2Like;
+  /** 太阳在画面哪个方向（单位向量） */
+  readonly sunSide: Vector2Like;
 }
 
 /** 世界单位：enter 走进画面，follow 舱往左挪，meet 对面的人走来擦肩而过，onward 飞船飞过时接着走，pull 镜头远拉时接着走（中途下楼梯离场） */
@@ -139,6 +144,8 @@ export interface WalkLayoutInput {
   /** 一根窗棂的间距（世界单位） */
   readonly unit: number;
   readonly ticks: readonly number[];
+  readonly sunLimb: Vector2Like;
+  readonly sunSide: Vector2Like;
 }
 
 /** place 一次算好的全部尺寸，后面 walk / ending 直接用 */
@@ -161,8 +168,11 @@ export interface WalkLayout {
   readonly otherFrom: number;
   readonly xEnd: number;
   readonly approach: number;
-  readonly shipNear: number;
-  readonly shipFar: number;
+  /** 走廊推远以后，窗口平面上的画面半宽、半高 */
+  readonly seenX: number;
+  readonly seenY: number;
+  readonly sunLimb: Vector2Like;
+  readonly sunSide: Vector2Like;
 }
 
 export interface WalkState {
@@ -186,11 +196,7 @@ export interface EndingState {
   readonly clear: number;
   readonly shipLength: number;
   readonly shipX: number;
+  readonly shipY: number;
   /** 引擎推力 0~1 */
   readonly thrust: number;
-}
-
-export interface CameraTangents {
-  readonly tanH: number;
-  readonly tanV: number;
 }
