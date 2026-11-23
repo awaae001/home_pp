@@ -33,6 +33,22 @@ export function cloneModel(source: THREE.Object3D): THREE.Object3D {
   return cloneSkeleton(source);
 }
 
+/** 后台加载一份克隆交给 onLoad，失败只打日志；alive 返回 false（已经销毁）时直接丢掉 */
+export function withModel(
+  url: string,
+  label: string,
+  onLoad: (model: THREE.Object3D, animations: readonly THREE.AnimationClip[]) => void,
+  alive: () => boolean = () => true,
+): void {
+  loadModel(url)
+    .then(({ scene, animations }) => {
+      if (alive()) {
+        onLoad(cloneModel(scene), animations);
+      }
+    })
+    .catch((err) => console.warn(`[Solar] ${label} 模型加载失败:`, err));
+}
+
 let storyReady: Promise<void> | undefined;
 
 /** 两个剧情模型都就绪（或确认失败）后 resolve，失败时下次调用会重试 */

@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import type { Vector2Like } from 'three';
-import { clamp01, easeOutCubic, smoothstep } from './math';
+import { clamp01, easeOutCubic, ramp, smoothstep } from './math';
 import type {
   EndingState,
+  StoryBeats,
   Stair,
   StairPose,
   WalkLayout,
   WalkLayoutInput,
+  WalkPath,
   WalkState,
 } from './types';
 
@@ -59,6 +61,8 @@ const ENDING_FULL_THRUST = 0.91;
 /** 借物表：黑块快盖满时就淡入，盖满时已经完全显示；黑块开始淡掉时才跟着淡出 */
 const CREDITS_IN = 0.04;
 const CREDITS_OUT = 0.08;
+/** 玻璃上的字在黑块盖过来的这段里淡掉（字在网页上，黑块挡不住） */
+const GLASS_INK_FADE = 0.25;
 /** 黑块前沿的斜率：地板往上每高 1，前沿往画面右边退多少 */
 export const END_SLANT = 1;
 /** 飞船在画面上的长度（按半屏宽）：刚露出来时、拉远以后（约 4% 屏宽） */
@@ -163,6 +167,8 @@ export function createWalkLayout({
     otherFrom,
     xEnd,
     approach,
+    finalDistance,
+    pullExtra,
     seenX,
     seenY,
     sunLimb,
@@ -170,10 +176,18 @@ export function createWalkLayout({
   };
 }
 
+/** 男人从起点走了多远：走路这段走到擦肩而过，飞船飞过、走廊推远时都接着走 */
+export function walkDistance({ walk, fly, pull }: StoryBeats, path: WalkPath): number {
+  return walk * (path.enter + path.follow + path.meet) + fly * path.onward + pull * path.pull;
+}
+
+/** 走廊往窗外推了多远（世界单位） */
+export const pullDistance = (pull: number, layout: WalkLayout): number => smoothstep(pull) * layout.pullExtra;
+
 /** 走廊挪到哪、两个人各走到哪 */
 export function computeWalkState(distance: number, layout: WalkLayout): WalkState {
   // 局部 +x 是画面左边；舱挪多少他就多走多少，再加一点领先量，领先量两头都缓
-  const t = clamp01((distance - layout.enter) / layout.follow);
+  const t = ramp(distance, layout.enter, layout.enter + layout.follow);
   const trackX = THREE.MathUtils.clamp(distance - layout.enter, 0, layout.walkLength - layout.enter);
   const walked = Math.min(distance, layout.enter) + trackX + layout.driftLength * smoothstep(t);
 
@@ -182,7 +196,6 @@ export function computeWalkState(distance: number, layout: WalkLayout): WalkStat
     walked,
     walkerProgress: Math.min(walked / (layout.toStair + layout.downLength), 1),
     otherProgress: clamp01(distance / layout.walkLength),
-    glassShift: trackX / layout.glassHalfWidth,
   };
 }
 
@@ -195,25 +208,26 @@ export function computeStairPose(walked: number, layout: WalkLayout): StairPose 
 
   const { stair } = layout;
   const v = stair.top + Math.min(turned, layout.downLength);
-  const down = clamp01((v - stair.top) / stair.run);
-  const turn = clamp01(turned / layout.turnLength);
 
   return {
     x: (stair.x0 + stair.x1) / 2,
-    y: layout.floorY - down * stair.depth,
+    y: layout.floorY - clamp01((v - stair.top) / stair.run) * stair.depth,
     z: -v,
-    rotationY: -Math.PI / 2 * smoothstep(turn),
+    rotationY: -Math.PI / 2 * smoothstep(turned / layout.turnLength),
   };
 }
 
 /** 借物表的不透明度：整个黑屏都在，前后各搭一点黑块盖过来、淡掉的过程 */
 export function creditsOpacity(t: number): number {
-  return smoothstep((t - ENDING_COVERED + CREDITS_IN) / CREDITS_IN)
-    * smoothstep((ENDING_REVEAL + CREDITS_OUT - t) / CREDITS_OUT);
+  return smoothstep(ramp(t, ENDING_COVERED - CREDITS_IN, ENDING_COVERED))
+    * (1 - smoothstep(ramp(t, ENDING_REVEAL, ENDING_REVEAL + CREDITS_OUT)));
 }
 
+/** 玻璃上那些字的不透明度 */
+export const glassInkOpacity = (t: number): number => 1 - ramp(t, 0, GLASS_INK_FADE);
+
 /** 飞船拉远的进度：黑块开始淡掉时从 0 起步，快进慢出 */
-const endingBack = (t: number): number => easeOutCubic((t - ENDING_REVEAL) / (1 - ENDING_REVEAL));
+const endingBack = (t: number): number => easeOutCubic(ramp(t, ENDING_REVEAL, 1));
 
 /**
  * 最后一段主镜头的变焦：放大 lens 倍，画面中心（原画面的 NDC）跟着挪到太阳边缘，
@@ -226,14 +240,8 @@ export function endingView(t: number, sunLimb: Vector2Like): { lens: number; x: 
 
 /** 最后一段：走到尽头、换飞船、再拉远 */
 export function computeEndingState(t: number, layout: WalkLayout): EndingState {
-  // 接着 walk 的位置继续往右走，直到黑块盖满
-  const trackX = t > 0
-    ? layout.walkLength - layout.enter + layout.approach * Math.min(t / ENDING_COVERED, 1)
-    : 0;
-
-  // 盖满以后偷偷换：走廊、男人都收掉，换成飞船
-  const swapped = t >= ENDING_COVERED;
-  const clear = clamp01((t - ENDING_REVEAL) / (ENDING_CLEAR - ENDING_REVEAL));
+  // 接着走路结束的位置继续往右走，直到黑块盖满
+  const trackX = layout.walkLength - layout.enter + layout.approach * Math.min(t / ENDING_COVERED, 1);
 
   // 黑块淡掉时镜头正停在船头：机头在画面中间，船身往左伸；
   // 接着飞船从大缩到小、挪到太阳前面，像镜头从船头往后拉远。下面先按最终画面（NDC）算
@@ -247,11 +255,12 @@ export function computeEndingState(t: number, layout: WalkLayout): EndingState {
   // 换回变焦前的画面，再换成窗口平面上的长度（局部 +x 是画面左边）
   return {
     trackX,
-    swapped,
-    clear,
+    // 盖满以后偷偷换：走廊、男人都收掉，换成飞船
+    swapped: t >= ENDING_COVERED,
+    clear: ramp(t, ENDING_REVEAL, ENDING_CLEAR),
     shipLength: seen / view.lens * layout.seenX,
     shipX: -(x / view.lens + view.x) * layout.seenX,
     shipY: (y / view.lens + view.y) * layout.seenY,
-    thrust: clamp01((t - ENDING_IGNITE) / (ENDING_FULL_THRUST - ENDING_IGNITE)),
+    thrust: ramp(t, ENDING_IGNITE, ENDING_FULL_THRUST),
   };
 }

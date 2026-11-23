@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { flat } from './shapes';
 import type { Stair } from './types';
 
 /*
@@ -37,10 +38,11 @@ function along(x: number, a: number, b: number, bottom: number, top: number): TH
   return geometry;
 }
 
-const mesh = (geometries: THREE.BufferGeometry[], color: number): THREE.Mesh => {
-  const merged = mergeGeometries(geometries);
+/** 一组面合成一个 mesh */
+const merged = (geometries: THREE.BufferGeometry[], color: number): THREE.Mesh => {
+  const geometry = mergeGeometries(geometries);
   geometries.forEach((g) => g.dispose());
-  return new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+  return new THREE.Mesh(geometry, flat(color));
 };
 
 /** floorY 是地板面的高度 */
@@ -66,8 +68,8 @@ export function createStairwell(stair: Stair, floorY: number): THREE.Group {
   ];
 
   return new THREE.Group().add(
-    mesh(treads, COLORS.tread),
-    mesh(risers, COLORS.riser),
-    mesh(walls, COLORS.wall),
+    merged(treads, COLORS.tread),
+    merged(risers, COLORS.riser),
+    merged(walls, COLORS.wall),
   );
 }

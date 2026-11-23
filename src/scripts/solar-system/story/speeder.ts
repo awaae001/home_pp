@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { isDesktop } from './math';
-import { cloneModel, loadModel } from '../modelLoader';
+import { projectionTan } from './math';
+import { isDesktop } from '../scene';
+import { withModel } from '../modelLoader';
 import { SPEEDER_NOZZLES, createEngineFlames } from './engineFlame';
 import type { Speeder } from './types';
 
@@ -35,17 +36,12 @@ export function createSpeeder(scene: THREE.Scene): Speeder {
   const flames = createEngineFlames(SPEEDER_NOZZLES, 1);
   let time = 0;
 
-  loadModel(MODEL_URL).then(({ scene: template }) => {
-    if (disposed) {
-      return;
-    }
-    const model = cloneModel(template);
+  withModel(MODEL_URL, '飞船', (model) => {
     const palette = new Map<string, THREE.MeshStandardMaterial>();
-    model.traverse((child) => {
-      if (!(child as THREE.Mesh).isMesh) {
+    model.traverse((mesh) => {
+      if (!(mesh instanceof THREE.Mesh)) {
         return;
       }
-      const mesh = child as THREE.Mesh;
       const name = (mesh.material as THREE.Material).name;
       let material = palette.get(name);
       if (!material) {
@@ -64,7 +60,7 @@ export function createSpeeder(scene: THREE.Scene): Speeder {
     model.rotation.y = Math.PI;
     model.scale.setScalar(SCALE);
     object.add(model);
-  }).catch((err) => console.warn('[Solar] 飞船模型加载失败:', err));
+  }, () => !disposed);
 
   const ahead = new THREE.Vector3();
   const up = new THREE.Vector3();
@@ -73,8 +69,7 @@ export function createSpeeder(scene: THREE.Scene): Speeder {
   const controls = [curve.v0, curve.v1, curve.v2, curve.v3];
   /** 按当前镜头把路线换到相机空间 */
   const layoutPath = (camera: THREE.PerspectiveCamera): void => {
-    const tanH = 1 / camera.projectionMatrix.elements[0];
-    const tanV = 1 / camera.projectionMatrix.elements[5];
+    const { tanH, tanV } = projectionTan(camera);
     const desktop = isDesktop();
     FLY_PATH.forEach(([x, y, depth], i) => {
       // 手机端太阳在上：(x, y) → (y, -x)
@@ -98,15 +93,14 @@ export function createSpeeder(scene: THREE.Scene): Speeder {
   scene.add(object);
 
   return {
-    object,
     update: (delta, camera, fly) => {
       time += delta;
-      flames.update(1, time);
       if (fly === undefined || fly <= 0 || fly >= 1) {
         object.visible = false;
         return;
       }
       object.visible = true;
+      flames.update(1, time);
       flyBy(camera, fly);
     },
     dispose: () => {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { cloneModel, loadModel } from '../modelLoader';
+import { withModel } from '../modelLoader';
 import type { Walker, WalkerStage } from './types';
 
 /*
@@ -25,18 +25,12 @@ export function createWalker(): Walker {
   let stage: WalkerStage | undefined;
   let disposed = false;
 
-  loadModel(MODEL_URL).then(({ scene, animations }) => {
-    if (disposed) {
-      return;
-    }
-    // 共用一份模板：第二个男人拿克隆，几何和动画都不重复下载
-    const model = cloneModel(scene);
+  withModel(MODEL_URL, '行走', (model, animations) => {
     model.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
-        const mesh = child as THREE.Mesh;
-        mesh.material = material;
-        mesh.frustumCulled = false;
-        mesh.renderOrder = 5;
+      if (child instanceof THREE.Mesh) {
+        child.material = material;
+        child.frustumCulled = false;
+        child.renderOrder = 5;
       }
     });
     // 面朝 +z 转到面朝局部 -x（画面右边）
@@ -49,7 +43,7 @@ export function createWalker(): Walker {
       walk = mixer.clipAction(clip).play();
       walk.timeScale = 0;
     }
-  }).catch((err) => console.warn('[Solar] 行走模型加载失败:', err));
+  }, () => !disposed);
 
   return {
     object,

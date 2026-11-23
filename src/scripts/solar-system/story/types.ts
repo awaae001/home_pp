@@ -7,27 +7,6 @@ import type {
   Vector3,
 } from 'three';
 
-/** 镜头是否仍在移动 */
-export interface StoryFrame {
-  readonly moving: boolean;
-  /** 太阳所在平面的缩放（倒退时 < 1），用来让文字跟着太阳一起变小 */
-  readonly zoom: number;
-  /** 镜头已经在倒退线上，可以显示窗框 */
-  readonly inside: boolean;
-  /** 镜头退到玻璃后面的程度 0~1，用来淡入玻璃模糊 */
-  readonly glass: number;
-  /** 男人从起点走了多远（世界单位） */
-  readonly walk: number;
-  /** 飞船从窗外飞过的进度 0~1 */
-  readonly fly: number;
-  /** 远拉时走廊往窗外推了多远（世界单位） */
-  readonly pull: number;
-  /** 玻璃平面在画面上缩到多少，玻璃上的字跟着缩 */
-  readonly recede: number;
-  /** 最后一段：走到尽头被黑块盖住、换成飞船再拉远，0~1 */
-  readonly ending: number;
-}
-
 /** 后面几段各占几屏 */
 export interface StoryScreens {
   readonly walk: number;
@@ -36,15 +15,37 @@ export interface StoryScreens {
   readonly ending: number;
 }
 
+/** 第 3 屏以后各段走到了哪，都是 0~1 */
+export interface StoryBeats {
+  /** 男人走进画面，舱往左挪，对面走来另一个他擦肩而过 */
+  readonly walk: number;
+  /** 飞船从窗外飞过，他接着往前走 */
+  readonly fly: number;
+  /** 他还在走，走廊往窗外推远，太阳和星星不变；中途他走下楼梯离场 */
+  readonly pull: number;
+  /** 走到走廊尽头被黑块盖住，偷偷换成飞船，再拉远 */
+  readonly ending: number;
+}
+
+export interface StoryShot {
+  /** 镜头已经在倒退线上，可以显示窗框 */
+  readonly inside: boolean;
+  /** 镜头退到玻璃后面的程度 0~1，用来淡入玻璃模糊 */
+  readonly glass: number;
+  /** 太阳所在平面的缩放（倒退时 < 1），用来让文字跟着太阳一起变小 */
+  readonly zoom: number;
+  /** 镜头是否还没到位 */
+  readonly moving: boolean;
+}
+
 export interface StoryCamera {
   /**
-   * progress：0 全景 → 1 关于我 → 2 倒退进舱内 → 3 继续往后收，看到地板
-   * → 3 + walkScreens 男人走进画面，舱往左挪，对面走来另一个他擦肩而过
-   * → 3 + walk + fly 飞船从窗外飞过，他接着往前走
-   * → 3 + walk + fly + pull 他还在走，走廊往窗外推远，太阳和星星不变；中途他走下楼梯离场
-   * → 3 + walk + fly + pull + ending 镜头接着走到走廊尽头被黑块盖住，偷偷换成飞船，再拉远
+   * progress：0 全景 → 1 关于我 → 2 倒退进舱内 → 3 继续往后收，看到地板，之后镜头不再动；
+   * follow 是这一帧往目标追多少，ending 用来做结尾的变焦
    */
-  readonly update: (progress: number, delta: number, screens: StoryScreens) => StoryFrame;
+  readonly update: (progress: number, follow: number, ending: number) => StoryShot;
+  /** 撤掉结尾的变焦 */
+  readonly reset: () => void;
 }
 
 export interface DeckLayout {
@@ -54,7 +55,7 @@ export interface DeckLayout {
   readonly finalDistance: number;
   readonly floorNdc: number;
   /** 走廊最后往窗外推多远，用来摆走廊尽头 */
-  readonly pull: number;
+  readonly pullExtra: number;
   /** 最后一镜里太阳靠画面中心的边缘（NDC），结尾变焦往这里推 */
   readonly sunLimb: Vector2Like;
   /** 太阳在画面哪个方向（单位向量） */
@@ -71,18 +72,21 @@ export interface WalkPath {
 }
 
 export interface ObservationDeck {
-  /** 摆好窗口和男人，返回他要走的路线 */
-  readonly place: (center: Vector3, rotation: Quaternion, layout: DeckLayout) => WalkPath;
+  /** 按最终镜头摆好窗口、走廊和两个人 */
+  readonly place: (center: Vector3, rotation: Quaternion, layout: DeckLayout) => void;
   readonly setVisible: (visible: boolean) => void;
-  /** 从起点走了多远（世界单位），返回玻璃往左挪了多少（NDC） */
-  readonly walk: (distance: number) => number;
-  /** 走廊整体往窗外推多远（世界单位），窗外的太阳和星星不动 */
-  readonly recede: (distance: number) => void;
-  /** 0~1：走到尽头被黑块盖住，换成飞船再拉远；返回玻璃往左挪了多少（NDC） */
-  readonly ending: (t: number) => number;
+  /** 按剧情这一帧摆好走廊、两个人和结尾飞船 */
+  readonly update: (beats: StoryBeats) => DeckState;
   readonly render: (camera: Camera) => void;
   readonly resize: () => void;
   readonly dispose: () => void;
+}
+
+export interface DeckState {
+  /** 舱往左挪了多少（NDC），卡片和玻璃上的字跟着挪 */
+  readonly shift: number;
+  /** 玻璃平面在画面上缩到多少，玻璃上的字跟着缩 */
+  readonly recede: number;
 }
 
 export interface Stair {
@@ -121,7 +125,6 @@ export interface Walker {
 }
 
 export interface Speeder {
-  readonly object: Object3D;
   /** 只在剧情飞过时出现，其余时间（包括主星图）藏起来 */
   readonly update: (delta: number, camera: PerspectiveCamera, fly?: number) => void;
   readonly dispose: () => void;
@@ -131,24 +134,15 @@ export interface InvertText {
   readonly update: (camera: PerspectiveCamera) => void;
 }
 
-
-/** 计算走廊和楼梯需要的外部尺寸 */
-export interface WalkLayoutInput {
-  readonly tanH: number;
-  readonly tanV: number;
-  readonly finalDistance: number;
-  readonly floorNdc: number;
-  /** 走廊最后往窗外推多远 */
-  readonly pullExtra: number;
+/** 算走廊和楼梯要用的外部尺寸 */
+export interface WalkLayoutInput extends Omit<DeckLayout, 'paneDistance'> {
   readonly strideFor: (height: number) => number;
-  /** 一根窗棂的间距（世界单位） */
+  /** 窗棂间距的一半（世界单位），和 ticks 相乘得到刻度位置 */
   readonly unit: number;
   readonly ticks: readonly number[];
-  readonly sunLimb: Vector2Like;
-  readonly sunSide: Vector2Like;
 }
 
-/** place 一次算好的全部尺寸，后面 walk / ending 直接用 */
+/** place 一次算好的全部尺寸，之后每帧 update 直接用 */
 export interface WalkLayout {
   readonly floorY: number;
   readonly glassHalfWidth: number;
@@ -168,6 +162,9 @@ export interface WalkLayout {
   readonly otherFrom: number;
   readonly xEnd: number;
   readonly approach: number;
+  /** 最终镜头到窗口的距离、走廊最后往窗外推多远 */
+  readonly finalDistance: number;
+  readonly pullExtra: number;
   /** 走廊推远以后，窗口平面上的画面半宽、半高 */
   readonly seenX: number;
   readonly seenY: number;
@@ -180,7 +177,6 @@ export interface WalkState {
   readonly walked: number;
   readonly walkerProgress: number;
   readonly otherProgress: number;
-  readonly glassShift: number;
 }
 
 export interface StairPose {

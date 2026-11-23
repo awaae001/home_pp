@@ -1,10 +1,9 @@
 import * as THREE from 'three';
 
-export const DESKTOP_BREAKPOINT = 768;
-
-export const isDesktop = (): boolean => window.innerWidth >= DESKTOP_BREAKPOINT;
-
 export const clamp01 = (value: number): number => THREE.MathUtils.clamp(value, 0, 1);
+
+/** value 在 start → end 之间走到了哪，0~1 */
+export const ramp = (value: number, start: number, end: number): number => clamp01((value - start) / (end - start));
 
 /** 两头缓的 0~1 缓动 */
 export const smoothstep = (t: number): number => {
@@ -19,3 +18,9 @@ export const easeOutCubic = (t: number): number => 1 - (1 - clamp01(t)) ** 3;
 export const followScalar = (current: number, target: number, amount: number): number => (
   Math.abs(target - current) < 1e-5 ? target : THREE.MathUtils.lerp(current, target, amount)
 );
+
+/** 按当前投影矩阵（含 view offset）取半视角的正切 */
+export const projectionTan = (camera: THREE.PerspectiveCamera): { tanH: number; tanV: number } => {
+  const m = camera.projectionMatrix.elements;
+  return { tanH: 1 / m[0], tanV: 1 / m[5] };
+};

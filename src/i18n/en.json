@@ -70,12 +70,5 @@
   "about.voyage.c": "Down, into the depths of the world",
   "about.voyage.more": "Can't do without AI anymore",
   "about.voyage.verse": "Once more the spring rain bids farewell; this floating life goes on",
-  "about.voyage.sigh": "Grieving, all in vain",
-  "about.closing": "\"May we both find our course among the stars\"",
-  "about.greetings": [
-    "O lost one…",
-    "O traveler who strayed here…",
-    "O wanderer waiting to depart…",
-    "O wounded swordsman…"
-  ]
+  "about.voyage.sigh": "Grieving, all in vain"
 }

@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 const DESKTOP_BREAKPOINT = 768;
-const DEFAULT_POSITION = new THREE.Vector3(-8, 6, 19);
-const DESKTOP_TARGET = new THREE.Vector3(-11, 3, 1);
-const CENTER_TARGET = new THREE.Vector3(0, 0, 0);
+/** 星图默认视角：桌面端太阳偏左，手机端居中 */
+export const DEFAULT_POSITION = new THREE.Vector3(-8, 6, 19);
+export const DESKTOP_TARGET = new THREE.Vector3(-11, 3, 1);
+export const CENTER_TARGET = new THREE.Vector3(0, 0, 0);
+
+export const isDesktop = (): boolean => window.innerWidth >= DESKTOP_BREAKPOINT;
 
 export interface SceneContext {
   readonly scene: THREE.Scene;
@@ -31,7 +34,7 @@ export function createSceneContext(canvas: HTMLCanvasElement): SceneContext {
   controls.maxPolarAngle = Math.PI / 2 + 0.5;
 
   const defaultTarget = (): THREE.Vector3 => (
-    window.innerWidth >= DESKTOP_BREAKPOINT ? DESKTOP_TARGET : CENTER_TARGET
+    isDesktop() ? DESKTOP_TARGET : CENTER_TARGET
   );
 
   camera.position.copy(DEFAULT_POSITION);
