@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import { disposeObject } from '../dispose';
-import { withModel } from '../modelLoader';
 import { TICKS, createCorridor } from './corridor';
-import { INSURGENT_NOZZLES, createEngineFlames } from './engineFlame';
+import { createInsurgent } from './insurgent';
 import {
   END_SLANT,
   SHIP_YAW,
@@ -17,11 +16,12 @@ import {
 } from './path';
 import { replaceChild } from './shapes';
 import { createStairwell } from './stairwell';
+import { createVoyage } from './voyage';
 import { createWalker } from './walker';
 import type { ObservationDeck, WalkLayout } from './types';
 
 /*
- * 星舰观景窗：走廊、两个男人、尽头黑块和最后换上的飞船。
+ * 星舰观景窗：走廊、两个男人、尽头黑块和最后换上的飞船；远航也画在这一层。
  * 单独画在一层画布上，这样窗外的星空可以模糊，玻璃上的东西保持清晰。
  */
 
@@ -33,8 +33,6 @@ const SLAB = 0.1;
 const BLOCK_COLOR = 0x05070a;
 /** 黑块面积缩到原来的多少 */
 const MASK_AREA = 0.005;
-/** 换上的飞船：Quaternius 的 Insurgent，机头朝 +z */
-const SHIP_URL = '/models/Insurgent.glb';
 /** 机头朝画面右边（局部 -x），再往镜头这边（局部 -z）偏一点，从前右方看飞船 */
 const SHIP_POSE = new THREE.Euler(0, -Math.PI / 2 - SHIP_YAW, 0);
 
@@ -64,25 +62,6 @@ function createEndBlock(xEnd: number, floorY: number, depth: number): EndBlock {
   return mesh;
 }
 
-/** 最后换上的飞船，模型缩放到长度为 1；不拦着剧情，盖住之前下载完就行 */
-function createEndingShip(alive: () => boolean) {
-  const object = new THREE.Group();
-  object.visible = false;
-  object.rotation.copy(SHIP_POSE);
-  const flames = createEngineFlames(INSURGENT_NOZZLES);
-
-  withModel(SHIP_URL, 'Insurgent', (model) => {
-    model.getObjectByName('Insurgent')?.add(flames.object);
-    const box = new THREE.Box3().setFromObject(model);
-    model.position.sub(box.getCenter(new THREE.Vector3()));
-    const holder = new THREE.Group().add(model);
-    holder.scale.setScalar(1 / box.getSize(new THREE.Vector3()).z);
-    object.add(holder);
-  }, alive);
-
-  return { object, flames };
-}
-
 export function createObservationDeck(canvas: HTMLCanvasElement): ObservationDeck {
   const scene = new THREE.Scene();
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -99,7 +78,6 @@ export function createObservationDeck(canvas: HTMLCanvasElement): ObservationDec
   root.add(track);
   scene.add(root);
 
-  let disposed = false;
   let drawn = false;
   let layout: WalkLayout | undefined;
   let thrust = 0;
@@ -109,8 +87,11 @@ export function createObservationDeck(canvas: HTMLCanvasElement): ObservationDec
   fill.position.set(0.5, 1, -3);
   root.add(fill, fill.target);
   scene.add(new THREE.AmbientLight(0xffffff, 0.5), new THREE.PointLight(0xfdb813, 60, 100));
-  const ship = createEndingShip(() => !disposed);
+  const ship = createInsurgent();
+  ship.object.rotation.copy(SHIP_POSE);
   root.add(ship.object);
+
+  const voyage = createVoyage(scene);
 
   const center = new THREE.Vector3();
   const outward = new THREE.Vector3();
@@ -123,6 +104,7 @@ export function createObservationDeck(canvas: HTMLCanvasElement): ObservationDec
   resize();
 
   return {
+    voyage,
     place: (at, rotation, deckLayout) => {
       const { tanH, tanV, paneDistance, finalDistance } = deckLayout;
       const next = createWalkLayout({
@@ -183,8 +165,8 @@ export function createObservationDeck(canvas: HTMLCanvasElement): ObservationDec
         track.position.x = end.trackX;
       }
       corridor.object.visible = stairwell.visible = walker.object.visible = other.object.visible = !end.swapped;
-      // 飞出画面以后镜头还在往后退，别让它又露出来
-      ship.object.visible = end.swapped && !end.gone;
+      // 远航开始后换成航线上那一艘，位置、大小、朝向都对得上
+      ship.object.visible = end.swapped && beats.voyage <= 0;
       ship.object.scale.setScalar(end.shipLength);
       ship.object.position.set(end.shipX, end.shipY, end.shipZ);
       endBlock.material.opacity = 1 - end.clear;
@@ -193,7 +175,7 @@ export function createObservationDeck(canvas: HTMLCanvasElement): ObservationDec
       return {
         shift: track.position.x / layout.glassHalfWidth,
         recede: layout.finalDistance / (layout.finalDistance + pull),
-        words: [endingWords(beats, layout.sunLimb, layout.sunSide), retreatWords(beats.retreat, layout.sunSide)],
+        words: [endingWords(beats, layout.sunLimb, layout.sunSide), retreatWords(beats, layout.sunSide)],
       };
     },
     render: (camera) => {
@@ -207,15 +189,13 @@ export function createObservationDeck(canvas: HTMLCanvasElement): ObservationDec
     },
     resize,
     dispose: () => {
-      disposed = true;
       walker.dispose();
       other.dispose();
       disposeObject(corridor.object);
       disposeObject(stairwell);
       disposeObject(endBlock);
-      ship.flames.dispose();
-      // 飞船几何属于共享模板，只摘掉不释放
-      ship.object.clear();
+      ship.dispose();
+      voyage.dispose();
       renderer.dispose();
     },
   };

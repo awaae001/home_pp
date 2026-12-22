@@ -5,6 +5,7 @@ import { createObservationDeck } from './observationDeck';
 import { ENDING_COVERED, GLASS_FOLLOW_SHIFT, GLASS_ONWARD_SHIFT, creditsOpacity, glassInkOpacity } from './path';
 import { createSpeeder } from './speeder';
 import { createStoryCamera } from './storyCamera';
+import { createVoyageText } from './voyageText';
 import type { EndingWords, StoryBeats, StoryScreens } from './types';
 
 /*
@@ -15,6 +16,12 @@ import type { EndingWords, StoryBeats, StoryScreens } from './types';
 const FOLLOW_RATE = 5;
 /** 进舱以后跟得更紧 */
 const INSIDE_FOLLOW_RATE = 10;
+/** 收尾走到这里时，远航的星星已经淡掉 */
+const VOYAGE_GONE = 0.45;
+/** 远航最暗的时候，窗外星空压暗多少 */
+const VOYAGE_DIM = 0.9;
+/** 远航里跟得慢一些：滚轮一顿一顿的，大船不能跟着一顿一顿 */
+const VOYAGE_FOLLOW_RATE = 4;
 /** 前 3 屏是镜头从全景飞进舱里，之后才按 screens 分段 */
 const INTRO_SCREENS = 3;
 
@@ -45,22 +52,28 @@ function readScreens(track: HTMLElement | null): StoryScreens {
     pull: read(track?.dataset.pullScreens, 1),
     ending: read(track?.dataset.endingScreens, 1),
     retreat: read(track?.dataset.retreatScreens, 1),
+    voyage: read(track?.dataset.voyageScreens, 5),
+    home: read(track?.dataset.homeScreens, 1),
   };
 }
 
-/** 第 3 屏以后按 走路 → 飞船 → 远拉 → 尽头 → 后退 一段段排 */
+/** 第 3 屏以后按 走路 → 飞船 → 远拉 → 尽头 → 后退 → 远航 → 回家 一段段排 */
 function storyBeats(story: number, screens: StoryScreens): StoryBeats {
   const at = story - INTRO_SCREENS;
   const flyAt = screens.walk;
   const pullAt = flyAt + screens.fly;
   const endingAt = pullAt + screens.pull;
   const retreatAt = endingAt + screens.ending;
+  const voyageAt = retreatAt + screens.retreat;
+  const homeAt = voyageAt + screens.voyage;
   return {
     walk: ramp(at, 0, flyAt),
     fly: ramp(at, flyAt, pullAt),
     pull: ramp(at, pullAt, endingAt),
     ending: ramp(at, endingAt, retreatAt),
-    retreat: ramp(at, retreatAt, retreatAt + screens.retreat),
+    retreat: ramp(at, retreatAt, voyageAt),
+    voyage: ramp(at, voyageAt, homeAt),
+    home: ramp(at, homeAt, homeAt + screens.home),
   };
 }
 
@@ -74,10 +87,13 @@ export function createStoryScroll(
   const credits = document.getElementById('credits');
   const endingTexts = [...document.querySelectorAll<HTMLElement>('.ending-words')];
   const screens = readScreens(document.getElementById('about-track'));
+  const voyageStart = INTRO_SCREENS + screens.walk + screens.fly + screens.pull + screens.ending + screens.retreat;
   const invertText = createInvertText(document.querySelectorAll<HTMLElement>('.invert-text'));
   const speeder = createSpeeder(scene);
   const deck = createObservationDeck(document.getElementById('glass-canvas') as HTMLCanvasElement);
   const storyCamera = createStoryCamera(camera, target, deck);
+
+  const voyageText = createVoyageText();
 
   setRootVar('--deck-follow', GLASS_FOLLOW_SHIFT, 4);
   setRootVar('--deck-onward', GLASS_ONWARD_SHIFT, 4);
@@ -87,6 +103,8 @@ export function createStoryScroll(
   /** 窗外飞船这一帧飞到哪，冻结时停在原处 */
   let fly: number | undefined;
   let active = true;
+  /** 用来抖火苗、闪星星 */
+  let time = 0;
 
   /** 结尾那两句话：没出场时缩成 0，invertText 会跳过它 */
   const showWords = (all: readonly EndingWords[] | undefined): void => {
@@ -103,7 +121,8 @@ export function createStoryScroll(
   const play = (delta: number): boolean => {
     const progress = scroller ? scroller.scrollTop / Math.max(scroller.clientHeight, 1) : 0;
     // 滚多少走多少，带一点平滑
-    const follow = 1 - Math.exp(-(progress > 1 ? INSIDE_FOLLOW_RATE : FOLLOW_RATE) * delta);
+    const insideRate = Math.min(progress, story) > voyageStart ? VOYAGE_FOLLOW_RATE : INSIDE_FOLLOW_RATE;
+    const follow = 1 - Math.exp(-(progress > 1 ? insideRate : FOLLOW_RATE) * delta);
     story = followScalar(story, progress, follow);
     const beats = storyBeats(story, screens);
     const shot = storyCamera.update(progress, follow, beats);
@@ -124,6 +143,10 @@ export function createStoryScroll(
     credits?.toggleAttribute('data-shown', shown > 0);
     showWords(shot.inside ? words : undefined);
 
+    setRootVar('--dim', (shot.voyage?.dim ?? 0) * VOYAGE_DIM);
+    deck.voyage.update(shot.voyage, 1 - ramp(beats.home, 0, VOYAGE_GONE), time);
+    voyageText.update(camera, deck.voyage.frame, beats, shot.voyage);
+
     return story !== progress || shot.moving;
   };
 
@@ -135,11 +158,17 @@ export function createStoryScroll(
     setRootVar('--credits', 0);
     credits?.removeAttribute('data-shown');
     showWords(undefined);
+    setRootVar('--dim', 0);
+    voyageText.hide();
   };
 
   return {
     update: (delta, mode) => {
       let moving = true;
+      time += delta;
+      if (mode !== 'play') {
+        storyCamera.release();
+      }
       if (mode === 'off') {
         if (active) {
           leave();

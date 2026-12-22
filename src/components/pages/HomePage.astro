@@ -2,6 +2,7 @@
 import Layout from "../../layouts/Layout.astro";
 import SolarSystem from "../SolarSystem.astro";
 import AboutSections from "../AboutSections.astro";
+import VoyageOverlay from "../VoyageOverlay.astro";
 import Link from "../ui/Link.astro";
 import { Icon } from "astro-icon/components";
 import { localizePath, useTranslations, type Lang } from "../../i18n/utils";
@@ -126,8 +127,10 @@ const credits = [
 
 	<!-- 结尾那两句话：镜头往后退时从它们旁边穿过，压在舱内那层画布上面；文案里的换行就是分段 -->
 	{(["about.ending.words", "about.ending.dull"] as const).map((key) => (
-		<p class="ending-words invert-text fixed z-[22] whitespace-pre text-center leading-normal text-2xl md:text-5xl font-light tracking-[0.2em] md:tracking-[0.3em]" style="--ink: 0.9" aria-hidden="true">{t(key)}</p>
+		<p class="ending-words invert-text fixed z-[22] whitespace-pre text-center leading-normal text-2xl md:text-[clamp(1.5rem,2.75vw,3rem)] font-light tracking-[0.2em] md:tracking-[0.3em]" style="--ink: 0.9" aria-hidden="true">{t(key)}</p>
 	))}
+
+	<VoyageOverlay lang={lang} />
 
 	<div class="fixed top-6 right-6 z-20 flex gap-4">
 		<button
@@ -229,7 +232,8 @@ const credits = [
 		const cleanupPillTooltips = setupPillTooltips();
 		document.addEventListener('astro:before-swap', () => cleanupPillTooltips(), { once: true });
 
-		const btnWebsite = document.getElementById('btn-website');
+		// 首屏和故事结尾各有一个进星图的入口
+		const starMapLinks = document.querySelectorAll('#btn-website, [data-star-map]');
 		const btnBack = document.getElementById('btn-back');
 		const btnReset = document.getElementById('btn-reset-view');
 		const btnToggleFlight = document.getElementById('btn-toggle-flight');
@@ -323,7 +327,7 @@ const credits = [
 			updateStoryFreezeVisibility();
 		}
 
-		if (btnWebsite && btnBack && btnReset && btnToggleFlight && mainContent && mainMask) {
+		if (starMapLinks.length > 0 && btnBack && btnReset && btnToggleFlight && mainContent && mainMask) {
 			const setFlightMode = (enabled: boolean) => {
 				btnToggleFlight.dataset.enabled = String(enabled);
 				btnToggleFlight.title = enabled
@@ -339,7 +343,7 @@ const credits = [
 				}));
 			};
 
-			btnWebsite.addEventListener('click', (e) => {
+			const enterStarMap = (e: Event) => {
 				e.preventDefault();
 				mainContent.style.opacity = '0';
 				mainContent.style.pointerEvents = 'none';
@@ -353,7 +357,8 @@ const credits = [
 				btnReset.style.opacity = '1';
 				btnReset.style.pointerEvents = 'auto';
 				updateStoryFreezeVisibility();
-			});
+			};
+			starMapLinks.forEach((link) => link.addEventListener('click', enterStarMap));
 
 			btnToggleFlight.addEventListener('click', () => {
 				setFlightMode(btnToggleFlight.dataset.enabled !== 'true');

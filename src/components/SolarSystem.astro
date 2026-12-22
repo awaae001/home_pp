@@ -138,9 +138,9 @@ const t = useTranslations(lang);
     transition: opacity 1200ms var(--motion-ease);
   }
 
-  /* 隔着观景窗：窗外模糊，玻璃上的窗棂和划痕在另一层保持清晰 */
+  /* 隔着观景窗：窗外模糊，玻璃上的窗棂和划痕在另一层保持清晰；远航往下扎时把星空压暗 */
   #solar-canvas {
-    filter: blur(calc(var(--glass, 0) * 1.5px));
+    filter: blur(calc(var(--glass, 0) * 1.5px)) brightness(calc(1 - var(--dim, 0)));
   }
 
   #glass-canvas {

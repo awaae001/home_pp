@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { SUN_RADIUS } from '../celestialObjects';
 import { CENTER_TARGET, DEFAULT_POSITION, DESKTOP_TARGET, isDesktop } from '../scene';
-import { ramp, smoothstep } from './math';
+import { followScalar, ramp, smoothstep } from './math';
 import { endingView, retreatDistance } from './path';
-import type { ObservationDeck, StoryBeats, StoryCamera } from './types';
+import { VOYAGE_YAW, createVoyageRoute } from './voyagePath';
+import type { VoyageRoute } from './voyagePath';
+import type { ObservationDeck, StoryBeats, StoryCamera, VoyageState } from './types';
 
 const SUN = CENTER_TARGET;
 /** 全景就是星图的默认视角 */
@@ -25,10 +27,15 @@ const PULL_EXTRA = 0.7;
 const FLOOR_NDC = -0.6;
 
 /** 还没到结尾，不变焦 */
-const NO_ZOOM: StoryBeats = { walk: 0, fly: 0, pull: 0, ending: 0, retreat: 0 };
+const NO_ZOOM: StoryBeats = { walk: 0, fly: 0, pull: 0, ending: 0, retreat: 0, voyage: 0, home: 0 };
+/** 远航刚开始的这一段，镜头从慢慢追改成紧跟（航线本身已经够平滑，再追会和飞船错开） */
+const GRIP_IN = 0.06;
+/** 收尾时镜头在 home 的这一段之前飞回星图视角 */
+const HOME_ARRIVE = 0.78;
 
 const FORWARD = new THREE.Vector3(0, 0, -1);
 const BACKWARD = new THREE.Vector3(0, 0, 1);
+const UP = new THREE.Vector3(0, 1, 0);
 
 type ScreenKind = keyof typeof ABOUT_SCREEN;
 
@@ -46,6 +53,13 @@ export function createStoryCamera(
   /** 最后一镜里太阳离画面中心最近的那一点边缘（NDC） */
   const sunLimb = new THREE.Vector2();
   let sunDepth = 0;
+  /** 远航的航线，和它的坐标系在世界里的位置、朝向 */
+  let route: VoyageRoute | undefined;
+  const routeOrigin = new THREE.Vector3();
+  const routeRotation = new THREE.Quaternion();
+  const yawRotation = new THREE.Quaternion();
+  /** 远航时镜头跟得多紧：0 慢慢追，1 完全贴住 */
+  let grip = 0;
   let lastKind: ScreenKind | undefined;
   let lastFov = 0;
   let lastAspect = 0;
@@ -87,6 +101,27 @@ export function createStoryCamera(
       sunLimb,
       sunSide: side,
     });
+
+    // 航线接在后退结束的镜头后面
+    route = createVoyageRoute(tanH, tanV);
+    routeRotation.copy(aboutRotation).multiply(yawRotation.setFromAxisAngle(UP, VOYAGE_YAW));
+    routeOrigin.copy(route.from).applyQuaternion(routeRotation).negate()
+      .add(pullbackPoint(PULLBACK_FAR + retreatDistance(1)));
+    deck.voyage.place(routeOrigin, routeRotation);
+  };
+
+  /** 远航和收尾这两段镜头该在哪 */
+  const voyageShot = ({ voyage, home }: StoryBeats): VoyageState | undefined => {
+    if (!route || voyage <= 0) {
+      return undefined;
+    }
+    const state = route.at(voyage);
+    wantPosition.copy(state.camera).applyQuaternion(routeRotation).add(routeOrigin);
+    wantRotation.copy(routeRotation).multiply(yawRotation.setFromAxisAngle(UP, state.yaw));
+    const back = smoothstep(home / HOME_ARRIVE);
+    wantPosition.lerp(PANORAMA, back);
+    wantRotation.slerp(panoramaRotation, back);
+    return state;
   };
 
   /**
@@ -117,7 +152,10 @@ export function createStoryCamera(
         frame(kind, tanV * camera.aspect, tanV);
       }
 
-      if (progress <= 1) {
+      const voyage = voyageShot(beats);
+      if (voyage) {
+        // 位置和朝向已经在 voyageShot 里算好
+      } else if (progress <= 1) {
         const t = smoothstep(progress);
         wantPosition.lerpVectors(PANORAMA, ABOUT_POSITION, t);
         wantRotation.slerpQuaternions(panoramaRotation, aboutRotation, t);
@@ -129,12 +167,20 @@ export function createStoryCamera(
       }
 
       zoomTo(beats);
-      camera.position.lerp(wantPosition, follow);
-      camera.quaternion.slerp(wantRotation, follow);
+      grip = followScalar(grip, voyage ? 1 : 0, follow * 0.5);
+      const chase = THREE.MathUtils.lerp(follow, 1, grip * ramp(beats.voyage, 0, GRIP_IN));
+      camera.position.lerp(wantPosition, chase);
+      camera.quaternion.slerp(wantRotation, chase);
       // 同步 OrbitControls 的 target，切回星图时不跳
       target.copy(FORWARD).applyQuaternion(camera.quaternion)
         .multiplyScalar(camera.position.length())
         .add(camera.position);
+
+      const moving = camera.position.distanceToSquared(wantPosition) > 1e-6
+        || 1 - Math.abs(camera.quaternion.dot(wantRotation)) > 1e-7;
+      if (voyage) {
+        return { inside: true, glass: 0, zoom: 1, moving, voyage };
+      }
 
       // 镜头离倒退中轴线有多远：还在从全景飞过来的路上时，不显示窗框也不缩放
       offset.subVectors(camera.position, ABOUT_POSITION);
@@ -146,10 +192,12 @@ export function createStoryCamera(
         inside,
         glass: inside ? ramp(back, WINDOW_GAP, PULLBACK) : 0,
         zoom: inside ? sunDepth / (sunDepth + back) : 1,
-        moving: camera.position.distanceToSquared(wantPosition) > 1e-6
-          || 1 - Math.abs(camera.quaternion.dot(wantRotation)) > 1e-7,
+        moving,
       };
     },
     reset: () => zoomTo(NO_ZOOM),
+    release: () => {
+      grip = 0;
+    },
   };
 }

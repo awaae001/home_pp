@@ -1,5 +1,6 @@
 import type {
   Camera,
+  Matrix4,
   Object3D,
   PerspectiveCamera,
   Quaternion,
@@ -14,6 +15,8 @@ export interface StoryScreens {
   readonly pull: number;
   readonly ending: number;
   readonly retreat: number;
+  readonly voyage: number;
+  readonly home: number;
 }
 
 /** 第 3 屏以后各段走到了哪，都是 0~1 */
@@ -26,8 +29,41 @@ export interface StoryBeats {
   readonly pull: number;
   /** 走到走廊尽头被黑块盖住，偷偷换成飞船，再拉远，途中穿过那句话 */
   readonly ending: number;
-  /** 镜头接着匀速往后退：飞船点火飞出画面、视角恢复，那句话淡掉，再穿过第二句话 */
+  /** 镜头接着匀速往后退：飞船点火往外飞、视角恢复，那句话淡掉，再穿过第二句话 */
   readonly retreat: number;
+  /** 镜头转过来重新跟上飞船，陪它往外飞，一路点亮星星，最后退远看见整个星座 */
+  readonly voyage: number;
+  /** 镜头飞回星图的默认视角，回到开头那句话 */
+  readonly home: number;
+}
+
+/** 远航走到某一刻的样子，坐标都在航线坐标系里（见 voyagePath.ts） */
+export interface VoyageState {
+  /** 转身、回望各走到哪，0~1 */
+  readonly turn: number;
+  readonly look: number;
+  /** 飞到第几颗星：负数还没到第一颗，0 第一颗，小数在两颗之间 */
+  readonly stop: number;
+  readonly camera: Vector3;
+  /** 镜头左右转了多少，0 是正对航线 */
+  readonly yaw: number;
+  readonly starScale: number;
+  /** Rust 那颗星胀到多大 */
+  readonly rust: number;
+  /** 窗外星空暗下去多少 */
+  readonly dim: number;
+  /** AI 那片小星星亮到哪 */
+  readonly burst: number;
+}
+
+export interface Voyage {
+  /** 航线坐标 → 世界坐标 */
+  readonly frame: Matrix4;
+  /** 航线坐标系在世界里怎么摆 */
+  readonly place: (position: Vector3, rotation: Quaternion) => void;
+  /** state 为空时整个藏起来；fade 是整体不透明度 */
+  readonly update: (state: VoyageState | undefined, fade: number, time: number) => void;
+  readonly dispose: () => void;
 }
 
 export interface StoryShot {
@@ -39,6 +75,8 @@ export interface StoryShot {
   readonly zoom: number;
   /** 镜头是否还没到位 */
   readonly moving: boolean;
+  /** 远航走到哪了，还没开始时为空 */
+  readonly voyage?: VoyageState;
 }
 
 export interface StoryCamera {
@@ -49,6 +87,8 @@ export interface StoryCamera {
   readonly update: (progress: number, follow: number, beats: StoryBeats) => StoryShot;
   /** 撤掉结尾的变焦 */
   readonly reset: () => void;
+  /** 镜头交给了用户：下次接手时慢慢追回来，不要直接跳过去 */
+  readonly release: () => void;
 }
 
 export interface DeckLayout {
@@ -80,6 +120,8 @@ export interface ObservationDeck {
   readonly setVisible: (visible: boolean) => void;
   /** 按剧情这一帧摆好走廊、两个人和结尾飞船 */
   readonly update: (beats: StoryBeats) => DeckState;
+  /** 远航里的飞船和星星 */
+  readonly voyage: Voyage;
   readonly render: (camera: Camera) => void;
   readonly resize: () => void;
   readonly dispose: () => void;
@@ -178,6 +220,7 @@ export interface WalkLayout {
   /** 最终镜头到窗口的距离、走廊最后往窗外推多远 */
   readonly finalDistance: number;
   readonly pullExtra: number;
+  readonly tanH: number;
   /** 走廊推远以后，窗口平面上的画面半宽、半高 */
   readonly seenX: number;
   readonly seenY: number;
@@ -207,8 +250,6 @@ export interface EndingState {
   readonly shipX: number;
   readonly shipY: number;
   readonly shipZ: number;
-  /** 已经飞出画面 */
-  readonly gone: boolean;
   /** 引擎推力 0~1 */
   readonly thrust: number;
 }

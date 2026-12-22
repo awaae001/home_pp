@@ -57,12 +57,14 @@
   "about.pull.hexo": "我开始写小说，我尝试搭建网站，那年，我 16 岁",
   "about.pull.code": "Hello? world",
   "about.ending.words": "但，远方也意味着困难、昂贵",
-  "about.ending.dull": "意味着那绝非轻而易举就能涉足之地",
+  "about.ending.dull": "意味着那绝非\n轻而易举就能涉足之地",
   "about.credits.title": "借物表",
   "about.credits.ships": "飞船",
   "about.credits.men": "行人",
   "about.credits.speeder": "僚机",
   "about.credits.thanks": "谢谢各位",
+  "about.voyage.ticket": "可有一种远方，不用买票",
+  "about.voyage.depart": "一台电脑，一根网线，就能出发",
   "about.voyage.hexo": "从折腾博客主题开始",
   "about.voyage.js": "给博客写了很多脚本",
   "about.voyage.py": "第一个爬虫",
@@ -71,5 +73,7 @@
   "about.voyage.c": "往下，走向世界的深处",
   "about.voyage.more": "离不开 AI",
   "about.voyage.verse": "又是雨露告春别，浮生未歇",
-  "about.voyage.sigh": "空悲切"
+  "about.voyage.sigh": "空悲切",
+  "about.home.idle": "莫等闲",
+  "about.home.lunch": "所以，今天吃什么呢"
 }

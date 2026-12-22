@@ -81,7 +81,7 @@ const WORDS_FADE_TO = 3;
 const WORDS_ON_DARK = 0.5;
 /**
  * 飞船拉远以后镜头不停，接着沿视线一路往后退（retreat 0~1）：
- * 途中飞船点火飞出画面、视角恢复，那句话淡掉，再从第二句话旁边退过去。
+ * 途中飞船点火往外飞、视角恢复，那句话淡掉，再从第二句话旁边退过去。
  * 画面一直按同样的速度往小里缩：视角恢复和镜头后退加起来，每屏缩的倍数和飞船拉远时一样（每屏约 e^3.6），
  * 所以这段的屏数要和 AboutSections 里一起改
  */
@@ -95,16 +95,24 @@ const RETREAT_ZOOM = Math.log(ENDING_LENS) + Math.log(1 + RETREAT_FAR / RETREAT_
 const UNZOOM_END = 2 * Math.log(ENDING_LENS) / RETREAT_ZOOM;
 /** 点火推到全开 */
 const IGNITE_FULL = 0.12;
-/** 从起步到飞出画面 */
+/** 什么时候起步 */
 const LAUNCH_GO = 0.05;
-const LAUNCH_OUT = 0.4;
-/** 顺着机头飞多远（按变焦前的半屏宽，镜头退得越远飞得越远），够它飞出画面 */
-const LAUNCH_RUN = 1.4;
+/**
+ * 后退结束时飞船飞到哪：完整画面里的位置（NDC）和离镜头多远（世界单位）。
+ * 它一直没离开过画面，只是成了右下方的一个小点；远航的镜头从这里推过去追它
+ */
+export const HANDOFF = { x: 0.5, y: -0.28, depth: 55 } as const;
+/** 远航里飞船多长（世界单位）：故意做得很小，太空才显得大、船才显得沉 */
+export const SHIP_LENGTH = 0.6;
+/** 起飞路上上下飘多少（NDC），不是一条尺子画的直线 */
+const LAUNCH_SWAY = 0.035;
 /** 那句话淡掉的这一段 */
 const WORDS_GONE_FROM = 0.35;
 const WORDS_GONE_TO = 0.5;
 /** 第二句话摆在后退路上，镜头退过这么远（世界单位）时从它旁边穿过 */
 const DULL_AT = 2.6;
+/** 远航走到这里时第二句话已经淡掉 */
+const DULL_GONE = 0.035;
 
 /** 按最终镜头把整条走廊、楼梯和两个人的路线算出来 */
 export function createWalkLayout({
@@ -200,6 +208,7 @@ export function createWalkLayout({
     approach,
     finalDistance,
     pullExtra,
+    tanH,
     seenX,
     seenY,
     sunLimb,
@@ -311,19 +320,19 @@ export function endingWords(beats: StoryBeats, sunLimb: Vector2Like, sunSide: Ve
   };
 }
 
-/** 第二句话：摆在后退的路上，镜头从它旁边退过去，最后停在太阳对面 */
-export function retreatWords(retreat: number, sunSide: Vector2Like): EndingWords {
+/** 第二句话：摆在后退的路上，镜头从它旁边退过去，停在太阳对面，镜头转身时淡掉 */
+export function retreatWords({ retreat, voyage }: StoryBeats, sunSide: Vector2Like): EndingWords {
   const depth = retreatDistance(retreat) - DULL_AT;
   const pass = depth > 0 ? (RETREAT_FAR - DULL_AT) / depth : 0;
   return {
     x: -sunSide.x * WORDS_ON_DARK * pass,
     y: -sunSide.y * WORDS_ON_DARK * pass,
     scale: pass,
-    opacity: passOpacity(pass),
+    opacity: passOpacity(pass) * (1 - smoothstep(ramp(voyage, 0, DULL_GONE))),
   };
 }
 
-/** 最后一段：走到尽头、换飞船、再拉远；镜头接着往后退时点火飞出画面 */
+/** 最后一段：走到尽头、换飞船、再拉远；镜头接着往后退时点火往外飞 */
 export function computeEndingState({ ending: t, retreat }: StoryBeats, layout: WalkLayout): EndingState {
   // 接着走路结束的位置继续往右走，直到黑块盖满
   const trackX = layout.walkLength - layout.enter + layout.approach * Math.min(t / ENDING_COVERED, 1);
@@ -338,22 +347,34 @@ export function computeEndingState({ ending: t, retreat }: StoryBeats, layout: W
   const x = layout.sunSide.x * SHIP_ON_SUN * eased - nose;
   const y = layout.sunSide.y * SHIP_ON_SUN * eased;
 
-  // 顺着机头（画面右边偏向镜头，局部 -x、-z）越飞越快；镜头退得越远，要飞得越远才出得了画面
-  const launched = ramp(retreat, LAUNCH_GO, LAUNCH_OUT);
+  // 下面是变焦前的画面（NDC）和离镜头的距离；没起飞时飞船停在世界里不动，镜头后退它就往画面中心缩
   const behind = 1 + retreatDistance(retreat) / RETREAT_FROM;
-  const run = LAUNCH_RUN * layout.seenX * launched ** 2 * behind;
+  let shipX = (x / view.lens + view.x) / behind;
+  let shipY = (y / view.lens + view.y) / behind;
+  let depth = RETREAT_FROM * behind;
+  let length = seen / view.lens;
+  if (retreat > 0) {
+    // 起步很慢，越来越快，到最后速度还在，正好接上远航
+    const t = ramp(retreat, LAUNCH_GO, 1);
+    const flown = t * t * (2.2 - 1.2 * t);
+    const { tanH } = layout;
+    shipX = THREE.MathUtils.lerp(shipX, HANDOFF.x, flown);
+    shipY = THREE.MathUtils.lerp(shipY, HANDOFF.y, flown) + LAUNCH_SWAY * Math.sin(flown * Math.PI * 2) * (1 - flown);
+    depth *= (HANDOFF.depth / (RETREAT_FROM + RETREAT_FAR)) ** flown;
+    length = THREE.MathUtils.lerp(length, SHIP_LENGTH / (HANDOFF.depth * tanH), flown);
+  }
+  const wide = depth / RETREAT_FROM;
 
-  // 换回变焦前的画面，再换成窗口平面上的长度（局部 +x 是画面左边）
+  // 换成窗口坐标系里的长度（局部 +x 是画面左边，+z 朝窗外）
   return {
     trackX,
     // 盖满以后偷偷换：走廊、男人都收掉，换成飞船
     swapped: t >= ENDING_COVERED,
     clear: ramp(t, ENDING_REVEAL, ENDING_CLEAR),
-    shipLength: seen / view.lens * layout.seenX,
-    shipX: -(x / view.lens + view.x) * layout.seenX - run * Math.cos(SHIP_YAW),
-    shipY: (y / view.lens + view.y) * layout.seenY,
-    shipZ: -run * Math.sin(SHIP_YAW),
-    gone: launched >= 1,
+    shipLength: length * layout.seenX * wide,
+    shipX: -shipX * layout.seenX * wide,
+    shipY: shipY * layout.seenY * wide,
+    shipZ: depth - RETREAT_FROM * behind,
     thrust: ramp(retreat, 0, IGNITE_FULL),
   };
 }

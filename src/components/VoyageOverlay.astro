@@ -1,0 +1,118 @@
+---
+import { Icon } from 'astro-icon/components';
+import { localizePath, useTranslations, type Lang } from '../i18n/utils';
+
+interface Props {
+	lang: Lang;
+}
+
+/** 远航和收尾里的字：盖在舱内那层画布上面，位置和不透明度由 voyageText.ts 每帧给出 */
+const { lang } = Astro.props;
+const t = useTranslations(lang);
+
+/** 一路点亮的星，顺序和 voyagePath.ts 里的 STATIONS 一样 */
+const stops = [
+	{ name: 'Hexo', line: t('about.voyage.hexo') },
+	{ name: 'JavaScript', line: t('about.voyage.js') },
+	{ name: 'Python', line: t('about.voyage.py') },
+	{ name: 'Go', line: t('about.voyage.go') },
+	{ name: 'Rust', line: t('about.voyage.rust') },
+	{ name: 'C', line: t('about.voyage.c') },
+	{ name: 'AI', line: t('about.voyage.more') },
+];
+
+const linkClass = 'inline-flex items-center gap-2 text-sm md:text-base text-gray-300 hover:text-white transition-colors cursor-pointer';
+---
+
+<div class="fixed inset-0 z-[22] overflow-hidden pointer-events-none text-white">
+	<!-- 转身：远方很贵，但有一种不用买票 -->
+	<div class="absolute inset-x-0 top-[20%] flex flex-col items-center gap-3 md:gap-5 px-6 text-center">
+		<p data-voyage-words="ticket" class="voyage-ink invert-text text-xl md:text-4xl font-light tracking-[0.15em] md:tracking-[0.3em]" style="--ink: 0.9">{t('about.voyage.ticket')}</p>
+		<p data-voyage-words="depart" class="voyage-ink invert-text text-xs md:text-base tracking-[0.2em]" style="--ink: 0.6">{t('about.voyage.depart')}</p>
+	</div>
+
+	<!-- 路过的每颗星 -->
+	{stops.map(({ name, line }) => (
+		<div data-voyage-stop class="voyage-ink voyage-stop flex flex-col items-center gap-1 md:gap-2 whitespace-nowrap">
+			<span class="voyage-name font-light tracking-[0.15em]">{name}</span>
+			<span class="voyage-line text-xs md:text-base tracking-[0.15em] md:tracking-[0.2em] text-white/75">{line}</span>
+		</div>
+	))}
+
+	<!-- 回望：星座左下方空着的那块 -->
+	<div class="absolute inset-x-6 bottom-[16%] md:inset-x-auto md:left-[14%] md:bottom-[20%] flex flex-col items-center md:items-start gap-3 md:gap-5">
+		<p data-voyage-words="verse" class="voyage-ink text-sm md:text-xl font-light tracking-[0.15em] md:tracking-[0.25em] text-center md:text-left text-white/80">{t('about.voyage.verse')}</p>
+		<p data-voyage-words="sigh" class="voyage-ink text-sm md:text-xl font-light tracking-[0.15em] md:tracking-[0.25em] text-white/50">{t('about.voyage.sigh')}</p>
+	</div>
+
+	<!-- 回家路上 -->
+	<div class="absolute inset-0 flex items-center justify-center px-6 text-center">
+		<p data-voyage-words="idle" class="voyage-ink invert-text text-4xl md:text-7xl font-light tracking-[0.3em] md:tracking-[0.5em] -mr-[0.3em] md:-mr-[0.5em]" style="--ink: 0.95">{t('about.home.idle')}</p>
+	</div>
+
+	<!-- 收尾：又回到开头那句话，和三个入口 -->
+	<p data-voyage-words="lunch" class="voyage-ink invert-text absolute inset-x-6 top-[24%] md:top-[38%] text-center text-xl md:text-4xl font-light tracking-[0.15em] md:tracking-[0.2em]" style="--ink: 0.9">{t('about.home.lunch')}</p>
+	<nav data-voyage-words="exits" class="voyage-ink voyage-exits absolute inset-x-0 bottom-[22%] md:bottom-auto md:top-[51%] flex items-center justify-center gap-7 md:gap-9">
+		<a href="https://blog.awaae001.top" target="_blank" rel="noopener noreferrer" class={linkClass}>
+			<Icon name="mdi:pen" class="w-5 h-5" />{t('nav.blog')}
+		</a>
+		<a href={localizePath('/projects', lang)} class={linkClass}>
+			<Icon name="mdi:rocket-launch-outline" class="w-5 h-5" />{t('nav.projects')}
+		</a>
+		<button type="button" data-star-map class={linkClass}>
+			<Icon name="mdi:web" class="w-5 h-5" />{t('nav.starMap')}
+		</button>
+	</nav>
+</div>
+
+<style>
+	/* 没出场时整个拿掉：点不到，也不用算反色 */
+	.voyage-ink {
+		opacity: var(--ink-in, 0);
+	}
+
+	.voyage-ink:not([data-shown]) {
+		display: none;
+	}
+
+	.voyage-exits > * {
+		pointer-events: auto;
+	}
+
+	/* 贴在星星上面（下面是飞船），跟着它在画面上走 */
+	.voyage-stop {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		transform: translate(calc(var(--x, 0) * 50vw), calc(var(--y, 0) * -50dvh)) translate(-50%, calc(-100% - 1.75rem));
+	}
+
+	.voyage-name {
+		font-size: clamp(1.25rem, 2.2vw, 2rem);
+	}
+
+	.voyage-line {
+		opacity: var(--line, 0);
+	}
+
+	/* 回望时只剩名字，变成星座图上的小标注 */
+	.voyage-stop[data-chart] {
+		transform: translate(calc(var(--x, 0) * 50vw), calc(var(--y, 0) * -50dvh)) translate(-50%, calc(-100% - 0.75rem));
+	}
+
+	.voyage-stop[data-chart] .voyage-name {
+		font-size: 0.75rem;
+		color: rgb(255 255 255 / 60%);
+	}
+
+	.voyage-stop[data-chart] .voyage-line {
+		display: none;
+	}
+
+	/* 手机上星座太挤，名字会叠在一起 */
+	@media (width < 48rem) {
+		.voyage-stop[data-chart] {
+			display: none;
+		}
+	}
+</style>
