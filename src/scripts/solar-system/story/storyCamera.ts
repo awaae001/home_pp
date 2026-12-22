@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SUN_RADIUS } from '../celestialObjects';
 import { CENTER_TARGET, DEFAULT_POSITION, DESKTOP_TARGET, isDesktop } from '../scene';
-import { followScalar, ramp, smoothstep } from './math';
+import { followScalar, ramp, smoothstep } from '../utils';
 import { endingView, retreatDistance } from './path';
 import { VOYAGE_YAW, createVoyageRoute } from './voyagePath';
 import type { VoyageRoute } from './voyagePath';

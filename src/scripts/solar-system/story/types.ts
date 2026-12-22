@@ -8,17 +8,6 @@ import type {
   Vector3,
 } from 'three';
 
-/** 后面几段各占几屏 */
-export interface StoryScreens {
-  readonly walk: number;
-  readonly fly: number;
-  readonly pull: number;
-  readonly ending: number;
-  readonly retreat: number;
-  readonly voyage: number;
-  readonly home: number;
-}
-
 /** 第 3 屏以后各段走到了哪，都是 0~1 */
 export interface StoryBeats {
   /** 男人走进画面，舱往左挪，对面走来另一个他擦肩而过 */
@@ -36,6 +25,9 @@ export interface StoryBeats {
   /** 镜头飞回星图的默认视角，回到开头那句话 */
   readonly home: number;
 }
+
+/** 各段占几屏，数值和先后顺序都在 AboutSections.astro 里 */
+export type StoryScreens = StoryBeats;
 
 /** 远航走到某一刻的样子，坐标都在航线坐标系里（见 voyagePath.ts） */
 export interface VoyageState {

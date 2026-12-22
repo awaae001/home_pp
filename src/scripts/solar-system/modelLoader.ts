@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { clone as cloneModel } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 /*
  * 所有 glb 都走这里：同一个 URL 只下载、解析一次，重复使用的地方拿克隆。
@@ -29,9 +29,7 @@ export function loadModel(url: string): Promise<LoadedModel> {
   return pending;
 }
 
-export function cloneModel(source: THREE.Object3D): THREE.Object3D {
-  return cloneSkeleton(source);
-}
+export { cloneModel };
 
 /** 后台加载一份克隆交给 onLoad，失败只打日志；alive 返回 false（已经销毁）时直接丢掉 */
 export function withModel(

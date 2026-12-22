@@ -9,11 +9,12 @@ const dictionaries: Record<Lang, typeof zh> = { zh, en: en as typeof zh };
 
 export type MessageKey = keyof typeof zh;
 
-/** 从 URL 中解析当前语言（/en/... → en，其余 → 默认语言） */
-export function getLangFromUrl(url: URL): Lang {
-	const [, segment] = url.pathname.split("/");
-	if (segment && segment in languages) return segment as Lang;
-	return defaultLang;
+/** 给 pages/[...lang] 用：每种语言一条路由，默认语言不带前缀 */
+export function localePaths() {
+	return (Object.keys(languages) as Lang[]).map((lang) => ({
+		params: { lang: lang === defaultLang ? undefined : lang },
+		props: { lang },
+	}));
 }
 
 /** 返回翻译函数 t(key)，缺失时回退到默认语言 */

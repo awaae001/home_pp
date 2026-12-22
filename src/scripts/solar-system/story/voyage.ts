@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import { disposeObject } from '../dispose';
-import { createInsurgent } from './insurgent';
-import { ramp, smoothstep } from './math';
+import { disposeObject, pixelRatio, smoothstep } from '../utils';
 import { SHIP_LENGTH } from './path';
+import { createInsurgent } from './ships';
 import { RUST, STATIONS, shipAt, stationLit, stationRing } from './voyagePath';
 import type { Voyage } from './types';
 
@@ -141,7 +140,7 @@ function createSparks(): THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial
     uniforms: {
       uSpread: { value: 0 },
       uTime: { value: 0 },
-      uPixel: { value: Math.min(window.devicePixelRatio, 2) },
+      uPixel: { value: pixelRatio() },
       uOpacity: { value: 1 },
     },
     transparent: true,
@@ -250,7 +249,7 @@ export function createVoyage(scene: THREE.Scene): Voyage {
 
       ship.object.visible = true;
       cruised = state.look > 0 ? cruised + delta * CRUISE : 0;
-      const flown = stop + cruised * smoothstep(ramp(state.look, 0, 0.3));
+      const flown = stop + cruised * smoothstep(state.look, 0, 0.3);
       const sway = smoothstep(state.turn);
       shipPosition(flown + HEADING_STEP, time, sway, next);
       shipPosition(flown, time, sway, ship.object.position);

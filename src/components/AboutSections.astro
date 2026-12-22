@@ -1,6 +1,7 @@
 ---
 import { Icon } from 'astro-icon/components';
 import { useTranslations, type Lang } from '../i18n/utils';
+import type { StoryScreens } from '../scripts/solar-system/story/types';
 
 interface Props {
 	lang: Lang;
@@ -8,23 +9,26 @@ interface Props {
 
 const { lang } = Astro.props;
 const t = useTranslations(lang);
-/** 男人走路这段占几屏 */
-const WALK_SCREENS = 2.8;
-/** 走完以后飞船从窗外飞过占几屏 */
-const FLY_SCREENS = 1;
-/** 飞船飞过以后镜头远拉占几屏 */
-const PULL_SCREENS = 1.5;
-/** 走到尽头被黑块盖住、换成飞船再拉远占几屏 */
-const ENDING_SCREENS = 2.1;
-/** 拉远以后镜头一路往后退占几屏：途中飞船点火飞出、视角恢复、那句话淡掉、再穿过第二句话；
-    和飞船拉远同样的缩放速度，改 ENDING_SCREENS 或 path.ts 里的后退距离时一起改 */
-const RETREAT_SCREENS = 1.2;
-/** 镜头重新跟上飞船、一路点亮星星、回头看见星座占几屏；和 voyagePath.ts 里各小段加起来一样 */
-const VOYAGE_SCREENS = 6;
-/** 飞回星图、回到开头那句话占几屏 */
-const HOME_SCREENS = 1.3;
+/** 每段占几屏，按先后顺序排 */
+const screens = {
+	/** 男人走路 */
+	walk: 2.8,
+	/** 走完以后飞船从窗外飞过 */
+	fly: 1,
+	/** 飞船飞过以后镜头远拉 */
+	pull: 1.5,
+	/** 走到尽头被黑块盖住、换成飞船再拉远 */
+	ending: 2.1,
+	/** 拉远以后镜头一路往后退：途中飞船点火飞出、视角恢复、那句话淡掉、再穿过第二句话；
+	    和飞船拉远同样的缩放速度，改 ending 或 path.ts 里的后退距离时一起改 */
+	retreat: 1.2,
+	/** 镜头重新跟上飞船、一路点亮星星、回头看见星座；和 voyagePath.ts 里各小段加起来一样 */
+	voyage: 6,
+	/** 飞回星图、回到开头那句话 */
+	home: 1.3,
+} satisfies StoryScreens;
 /** 前面 3 屏是镜头从全景飞进舱里 */
-const SCREENS = 3 + WALK_SCREENS + FLY_SCREENS + PULL_SCREENS + ENDING_SCREENS + RETREAT_SCREENS + VOYAGE_SCREENS + HOME_SCREENS;
+const total = Object.values(screens).reduce((sum, length) => sum + length, 3);
 type Line = { text: string; big?: boolean; gap?: boolean };
 const glassTexts: { at: string; top: string; small?: boolean; scale?: number; lines: Line[] }[] = [
 	{ at: '1', top: '22%', lines: [{ text: t('about.walk.far'), big: true }, { text: t('about.walk.lunch') }] },
@@ -45,7 +49,7 @@ const glassTexts: { at: string; top: string; small?: boolean; scale?: number; li
 ];
 ---
 
-<div id="about-track" class="relative w-full" style={`height: ${SCREENS * 100}dvh`} data-walk-screens={WALK_SCREENS} data-fly-screens={FLY_SCREENS} data-pull-screens={PULL_SCREENS} data-ending-screens={ENDING_SCREENS} data-retreat-screens={RETREAT_SCREENS} data-voyage-screens={VOYAGE_SCREENS} data-home-screens={HOME_SCREENS}>
+<div id="about-track" class="relative w-full" style={`height: ${total * 100}dvh`} data-screens={JSON.stringify(screens)}>
 	<div id="about" class="absolute top-0 h-dvh w-full snap-center"></div>
 	<!-- 比一屏高的吸附区域内可以自由停留 -->
 	<div class="absolute top-0 h-full w-full snap-start" aria-hidden="true"></div>
@@ -56,7 +60,7 @@ const glassTexts: { at: string; top: string; small?: boolean; scale?: number; li
 				id="btn-story-freeze"
 				type="button"
 				data-frozen="false"
-				class="story-freeze absolute left-6 top-6 z-30 px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-lg backdrop-blur-sm border border-white/20 transition-all duration-300 opacity-0 pointer-events-none hover:scale-105 cursor-pointer flex items-center gap-2"
+				class="story-freeze absolute left-6 top-6 z-30 glass-button opacity-0 pointer-events-none"
 			>
 				<Icon name="mdi:orbit" class="w-4 h-4" />
 				<span id="story-freeze-label">自由视角</span>

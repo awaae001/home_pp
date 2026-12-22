@@ -1,32 +1,12 @@
 import * as THREE from 'three';
+import { fitCanvas, pixelRatio } from './utils';
 
+const RADIUS = 1000;
 const CLUSTERED_STAR_RATIO = 0.2;
-const CLUSTER_SPREAD_RATIO = 0.1;
+const CLUSTER_SPREAD = 100;
 const CLUSTER_COUNT = 3;
 
-function createRandomClusterCenter(radius: number): THREE.Vector3 {
-  const distance = radius * (0.4 + Math.random() * 0.3);
-  const theta = Math.random() * Math.PI * 2;
-  const phi = Math.acos(2 * Math.random() - 1);
-
-  return new THREE.Vector3(
-    distance * Math.sin(phi) * Math.cos(theta),
-    distance * Math.sin(phi) * Math.sin(theta),
-    distance * Math.cos(phi),
-  );
-}
-
-function createClusterOffset(spread: number): THREE.Vector3 {
-  const distance = spread * 0.5 * Math.pow(Math.random(), 2);
-  const theta = Math.random() * Math.PI * 2;
-  const phi = Math.acos(2 * Math.random() - 1);
-
-  return new THREE.Vector3(
-    distance * Math.sin(phi) * Math.cos(theta),
-    distance * Math.sin(phi) * Math.sin(theta),
-    distance * Math.cos(phi),
-  );
-}
+const randomVector = (length: number): THREE.Vector3 => new THREE.Vector3().randomDirection().multiplyScalar(length);
 
 export interface StarField {
   readonly object: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -35,44 +15,18 @@ export interface StarField {
   readonly dispose: () => void;
 }
 
-export interface StarFieldOptions {
-  readonly distanceAttenuation?: boolean;
-  readonly pointSize?: number;
-  readonly innerRadius?: number;
-}
-
-export function createStarField(
-  count: number,
-  radius: number,
-  options: StarFieldOptions = {},
-): StarField {
-  const innerRadius = Math.min(options.innerRadius ?? 60, radius);
+/** innerRadius 以内不放星星，手机上少画一些 */
+export function createStarField(innerRadius: number): StarField {
+  const count = window.innerWidth < 768 ? 5000 : 24000;
   const positions = new Float32Array(count * 3);
   const phases = new Float32Array(count);
-  const clusters = Array.from(
-    { length: CLUSTER_COUNT },
-    () => createRandomClusterCenter(radius),
-  );
+  const clusters = Array.from({ length: CLUSTER_COUNT }, () => randomVector(RADIUS * (0.4 + Math.random() * 0.3)));
 
   for (let index = 0; index < count; index += 1) {
-    const offset = index * 3;
-
-    if (Math.random() < CLUSTERED_STAR_RATIO) {
-      const cluster = clusters[Math.floor(Math.random() * clusters.length)];
-      const spread = radius * CLUSTER_SPREAD_RATIO;
-      const clusterOffset = createClusterOffset(spread);
-      positions[offset] = cluster.x + clusterOffset.x;
-      positions[offset + 1] = cluster.y + clusterOffset.y;
-      positions[offset + 2] = cluster.z + clusterOffset.z;
-    } else {
-      const distance = innerRadius + Math.random() * (radius - innerRadius);
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      positions[offset] = distance * Math.sin(phi) * Math.cos(theta);
-      positions[offset + 1] = distance * Math.sin(phi) * Math.sin(theta);
-      positions[offset + 2] = distance * Math.cos(phi);
-    }
-
+    const star = Math.random() < CLUSTERED_STAR_RATIO
+      ? randomVector(CLUSTER_SPREAD * 0.5 * Math.random() ** 2).add(clusters[Math.floor(Math.random() * CLUSTER_COUNT)])
+      : randomVector(THREE.MathUtils.lerp(innerRadius, RADIUS, Math.random()));
+    star.toArray(positions, index * 3);
     phases[index] = Math.random() * Math.PI * 2;
   }
 
@@ -86,23 +40,18 @@ export function createStarField(
     depthWrite: false,
     uniforms: {
       time: { value: 0 },
-      pixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
-      distanceAttenuation: { value: options.distanceAttenuation === false ? 0 : 1 },
-      pointSize: { value: options.pointSize ?? 0.55 },
+      pixelRatio: { value: pixelRatio() },
     },
     vertexShader: `
       attribute float phase;
       uniform float time;
       uniform float pixelRatio;
-      uniform float distanceAttenuation;
-      uniform float pointSize;
       varying float brightness;
 
       void main() {
         vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
         brightness = 0.65 + 0.25 * (0.5 + 0.5 * sin(time * 0.3 + phase));
-        float perspectiveScale = 300.0 / max(-viewPosition.z, 1.0);
-        gl_PointSize = pointSize * pixelRatio * mix(1.0, perspectiveScale, distanceAttenuation);
+        gl_PointSize = 0.55 * pixelRatio * 300.0 / max(-viewPosition.z, 1.0);
         gl_Position = projectionMatrix * viewPosition;
       }
     `,
@@ -126,11 +75,62 @@ export function createStarField(
       material.uniforms.time.value = elapsed;
     },
     resize: () => {
-      material.uniforms.pixelRatio.value = Math.min(window.devicePixelRatio, 2);
+      material.uniforms.pixelRatio.value = pixelRatio();
     },
     dispose: () => {
       geometry.dispose();
       material.dispose();
     },
+  };
+}
+
+/** 工具箱和项目页的背景：只有星空 */
+export function initStarfield(canvas: HTMLCanvasElement): () => void {
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1600);
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    alpha: true,
+    antialias: false,
+    powerPreference: 'low-power',
+  });
+  const stars = createStarField(120);
+  const timer = new THREE.Timer();
+  let animationFrame: number | null = null;
+  let disposed = false;
+
+  scene.add(stars.object);
+  timer.connect(document);
+
+  const resize = (): void => {
+    fitCanvas(renderer, camera);
+    stars.resize();
+  };
+
+  const frame = (timestamp: number): void => {
+    if (disposed) {
+      return;
+    }
+
+    timer.update(timestamp);
+    stars.update(timer.getElapsed(), Math.min(timer.getDelta(), 0.1));
+    renderer.render(scene, camera);
+    animationFrame = window.requestAnimationFrame(frame);
+  };
+
+  resize();
+  window.addEventListener('resize', resize);
+  animationFrame = window.requestAnimationFrame(frame);
+
+  return () => {
+    disposed = true;
+    if (animationFrame !== null) {
+      window.cancelAnimationFrame(animationFrame);
+    }
+    window.removeEventListener('resize', resize);
+    scene.remove(stars.object);
+    stars.dispose();
+    timer.dispose();
+    renderer.dispose();
   };
 }

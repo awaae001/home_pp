@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Vector2Like } from 'three';
-import { clamp01, ramp, smoothstep } from './math';
+import { clamp01, ramp, smoothstep } from '../utils';
 import type {
   EndingState,
   EndingWords,
@@ -259,8 +259,8 @@ export function computeStairPose(walked: number, layout: WalkLayout): StairPose 
 
 /** 借物表的不透明度：整个黑屏都在，前后各搭一点黑块盖过来、淡掉的过程 */
 export function creditsOpacity(t: number): number {
-  return smoothstep(ramp(t, ENDING_COVERED - CREDITS_IN, ENDING_COVERED))
-    * (1 - smoothstep(ramp(t, ENDING_REVEAL, ENDING_REVEAL + CREDITS_OUT)));
+  return smoothstep(t, ENDING_COVERED - CREDITS_IN, ENDING_COVERED)
+    * (1 - smoothstep(t, ENDING_REVEAL, ENDING_REVEAL + CREDITS_OUT));
 }
 
 /** 玻璃上那些字的不透明度 */
@@ -297,7 +297,7 @@ export function retreatDistance(retreat: number): number {
 }
 
 /** 字从身边穿过以后，从这么大缩到这么大的途中淡入 */
-const passOpacity = (pass: number): number => (pass > 0 ? smoothstep(ramp(pass, WORDS_FADE_FROM, WORDS_FADE_TO)) : 0);
+const passOpacity = (pass: number): number => (pass > 0 ? smoothstep(pass, WORDS_FADE_FROM, WORDS_FADE_TO) : 0);
 
 /**
  * 结尾那句话（NDC 位置、缩放、不透明度）：它早就摆在那里，镜头往后退时从它旁边穿过，
@@ -316,7 +316,7 @@ export function endingWords(beats: StoryBeats, sunLimb: Vector2Like, sunSide: Ve
     x: (fullX - view.x) * view.lens,
     y: (fullY - view.y) * view.lens,
     scale: pass / settled.lens * recede * view.lens,
-    opacity: passOpacity(pass) * (1 - smoothstep(ramp(beats.retreat, WORDS_GONE_FROM, WORDS_GONE_TO))),
+    opacity: passOpacity(pass) * (1 - smoothstep(beats.retreat, WORDS_GONE_FROM, WORDS_GONE_TO)),
   };
 }
 
@@ -328,7 +328,7 @@ export function retreatWords({ retreat, voyage }: StoryBeats, sunSide: Vector2Li
     x: -sunSide.x * WORDS_ON_DARK * pass,
     y: -sunSide.y * WORDS_ON_DARK * pass,
     scale: pass,
-    opacity: passOpacity(pass) * (1 - smoothstep(ramp(voyage, 0, DULL_GONE))),
+    opacity: passOpacity(pass) * (1 - smoothstep(voyage, 0, DULL_GONE)),
   };
 }
 

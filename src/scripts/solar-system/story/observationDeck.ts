@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { disposeObject } from '../dispose';
-import { TICKS, createCorridor } from './corridor';
-import { createInsurgent } from './insurgent';
+import { disposeObject, fitCanvas, replaceChild } from '../utils';
+import { TICKS, createCorridor, createStairwell } from './corridor';
 import {
   END_SLANT,
   SHIP_YAW,
@@ -14,8 +13,7 @@ import {
   pullDistance,
   walkDistance,
 } from './path';
-import { replaceChild } from './shapes';
-import { createStairwell } from './stairwell';
+import { createInsurgent } from './ships';
 import { createVoyage } from './voyage';
 import { createWalker } from './walker';
 import type { ObservationDeck, WalkLayout } from './types';
@@ -97,8 +95,7 @@ export function createObservationDeck(canvas: HTMLCanvasElement): ObservationDec
   const outward = new THREE.Vector3();
 
   const resize = (): void => {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false);
+    fitCanvas(renderer);
     drawn = false;
   };
   resize();

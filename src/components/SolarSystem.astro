@@ -58,22 +58,17 @@ const t = useTranslations(lang);
 
     const warmed = sessionStorage.getItem(SOLAR_WARMED_KEY) === 'true';
     const solarContainer = document.getElementById('solar-system-container');
-    const loaderLabels = {
-      loading: solarContainer?.dataset.loaderLoading ?? 'Downloading Three.js environment…',
-      restoring: solarContainer?.dataset.loaderRestoring ?? 'Restoring star map…',
-      model: solarContainer?.dataset.loaderModel ?? 'Downloading model…',
-      shaders: solarContainer?.dataset.loaderShaders ?? 'Compiling shaders…',
-      ready: solarContainer?.dataset.loaderReady ?? 'Loaded…',
-      cachedModel: solarContainer?.dataset.loaderCachedModel ?? 'Trying to restore model from cache…',
+    const showLabel = (label: string | undefined) => {
+      if (loaderText) {
+        loaderText.textContent = label ?? '';
+      }
     };
     if (warmed) {
       loader?.classList.add('is-warmed');
     }
 
     console.log(`[Solar] ${warmed ? '从会话缓存恢复' : '开始下载'} Three.js 环境……`);
-    loaderText && (loaderText.textContent = warmed
-      ? loaderLabels.restoring
-      : loaderLabels.loading);
+    showLabel(warmed ? solarContainer?.dataset.loaderRestoring : solarContainer?.dataset.loaderLoading);
     const { initSolarSystem } = await import('../scripts/solarSystem');
     console.log('[Solar] Three.js 下载完成，开始初始化……');
     if (generation !== loadGeneration || !canvas.isConnected) {
@@ -81,17 +76,15 @@ const t = useTranslations(lang);
     }
 
     const stageLabels = {
-      model: loaderLabels.model,
-      shaders: loaderLabels.shaders,
-      ready: loaderLabels.ready,
-    } as const;
+      model: warmed ? solarContainer?.dataset.loaderCachedModel : solarContainer?.dataset.loaderModel,
+      shaders: solarContainer?.dataset.loaderShaders,
+      ready: solarContainer?.dataset.loaderReady,
+    };
     const dispose = await initSolarSystem(canvas, {
       warmed,
       onLoadStage: (stage) => {
-        if (generation === loadGeneration && loaderText) {
-          loaderText.textContent = warmed && stage === 'model'
-            ? loaderLabels.cachedModel
-            : stageLabels[stage];
+        if (generation === loadGeneration) {
+          showLabel(stageLabels[stage]);
         }
       },
     });

@@ -1,15 +1,17 @@
 ---
 import Layout from "../../layouts/Layout.astro";
-import SolarSystem from "../SolarSystem.astro";
-import AboutSections from "../AboutSections.astro";
-import VoyageOverlay from "../VoyageOverlay.astro";
-import Link from "../ui/Link.astro";
+import SolarSystem from "../../components/SolarSystem.astro";
+import AboutSections from "../../components/AboutSections.astro";
+import VoyageOverlay from "../../components/VoyageOverlay.astro";
+import Link from "../../components/ui/Link.astro";
 import { Icon } from "astro-icon/components";
-import { localizePath, useTranslations, type Lang } from "../../i18n/utils";
+import { localePaths, localizePath, useTranslations, type Lang } from "../../i18n/utils";
 
 interface Props {
 	lang: Lang;
 }
+
+export const getStaticPaths = () => localePaths();
 
 const { lang } = Astro.props;
 const t = useTranslations(lang);
@@ -141,14 +143,14 @@ const credits = [
 			data-label-disable={t("home.flight.disable")}
 			data-title-enable={t("home.flight.enableTitle")}
 			data-title-disable={t("home.flight.disableTitle")}
-			class="px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-lg backdrop-blur-sm border border-white/20 transition-all duration-500 opacity-0 pointer-events-none hover:scale-105 cursor-pointer flex items-center gap-2"
+			class="glass-button opacity-0 pointer-events-none"
 		>
 			<Icon name="mdi:airplane" class="w-4 h-4" />
 			<span id="flight-mode-label">{t("home.flight.enable")}</span>
 		</button>
 		<button
 			id="btn-reset-view"
-			class="px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-lg backdrop-blur-sm border border-white/20 transition-all duration-500 opacity-0 pointer-events-none hover:scale-105 cursor-pointer flex items-center gap-2"
+			class="glass-button opacity-0 pointer-events-none"
 		>
 			<Icon name="mdi:refresh" class="w-4 h-4" />
 			{t("home.resetView")}
@@ -156,7 +158,7 @@ const credits = [
 		<button
 			id="btn-back"
 			title={t("common.back")}
-			class="px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-lg backdrop-blur-sm border border-white/20 transition-all duration-500 opacity-0 pointer-events-none hover:scale-105 cursor-pointer flex items-center justify-center"
+			class="glass-button opacity-0 pointer-events-none"
 		>
 			<Icon name="mdi:arrow-left" class="w-4 h-4" />
 		</button>
@@ -228,6 +230,11 @@ const credits = [
 <script>
 	import { setupPillTooltips } from "../../scripts/pill-tooltip";
 
+	const setShown = (element: HTMLElement, shown: boolean) => {
+		element.style.opacity = shown ? '1' : '0';
+		element.style.pointerEvents = shown ? 'auto' : 'none';
+	};
+
 	document.addEventListener('astro:page-load', () => {
 		const cleanupPillTooltips = setupPillTooltips();
 		document.addEventListener('astro:before-swap', () => cleanupPillTooltips(), { once: true });
@@ -250,8 +257,7 @@ const credits = [
 			const page = mainContent.scrollTop / Math.max(mainContent.clientHeight, 1);
 			const visible = page >= 0.99
 				&& (mainContent.style.pointerEvents !== 'none' || btnStoryFreeze.dataset.frozen === 'true');
-			btnStoryFreeze.style.opacity = visible ? '1' : '0';
-			btnStoryFreeze.style.pointerEvents = visible ? 'auto' : 'none';
+			setShown(btnStoryFreeze, visible);
 		};
 
 		if (btnStoryFreeze) {
@@ -343,20 +349,15 @@ const credits = [
 				}));
 			};
 
+			const showStarMap = (shown: boolean) => {
+				[mainContent, mainMask].forEach((element) => setShown(element, !shown));
+				[btnBack, btnToggleFlight, btnReset].forEach((element) => setShown(element, shown));
+				updateStoryFreezeVisibility();
+			};
+
 			const enterStarMap = (e: Event) => {
 				e.preventDefault();
-				mainContent.style.opacity = '0';
-				mainContent.style.pointerEvents = 'none';
-				mainMask.style.opacity = '0';
-				mainMask.style.pointerEvents = 'none';
-
-				btnBack.style.opacity = '1';
-				btnBack.style.pointerEvents = 'auto';
-				btnToggleFlight.style.opacity = '1';
-				btnToggleFlight.style.pointerEvents = 'auto';
-				btnReset.style.opacity = '1';
-				btnReset.style.pointerEvents = 'auto';
-				updateStoryFreezeVisibility();
+				showStarMap(true);
 			};
 			starMapLinks.forEach((link) => link.addEventListener('click', enterStarMap));
 
@@ -366,18 +367,7 @@ const credits = [
 
 			btnBack.addEventListener('click', () => {
 				setFlightMode(false);
-				mainContent.style.opacity = '1';
-				mainContent.style.pointerEvents = 'auto';
-				mainMask.style.opacity = '1';
-				mainMask.style.pointerEvents = 'auto';
-
-				btnBack.style.opacity = '0';
-				btnBack.style.pointerEvents = 'none';
-				btnToggleFlight.style.opacity = '0';
-				btnToggleFlight.style.pointerEvents = 'none';
-				btnReset.style.opacity = '0';
-				btnReset.style.pointerEvents = 'none';
-				updateStoryFreezeVisibility();
+				showStarMap(false);
 			});
 		}
 

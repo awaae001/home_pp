@@ -1,11 +1,10 @@
 import * as THREE from 'three';
-import { createInvertText } from './invertText';
-import { followScalar, ramp } from './math';
+import { followScalar, ramp } from '../utils';
 import { createObservationDeck } from './observationDeck';
 import { ENDING_COVERED, GLASS_FOLLOW_SHIFT, GLASS_ONWARD_SHIFT, creditsOpacity, glassInkOpacity } from './path';
-import { createSpeeder } from './speeder';
+import { createSpeeder } from './ships';
 import { createStoryCamera } from './storyCamera';
-import { createVoyageText } from './voyageText';
+import { createInvertText, createVoyageText } from './storyText';
 import type { EndingWords, StoryBeats, StoryScreens } from './types';
 
 /*
@@ -44,37 +43,14 @@ const setRootVar = (name: string, value: number, digits = 3): void => {
   document.documentElement.style.setProperty(name, value.toFixed(digits));
 };
 
-function readScreens(track: HTMLElement | null): StoryScreens {
-  const read = (value: string | undefined, fallback: number) => Number(value ?? fallback);
-  return {
-    walk: read(track?.dataset.walkScreens, 3),
-    fly: read(track?.dataset.flyScreens, 1),
-    pull: read(track?.dataset.pullScreens, 1),
-    ending: read(track?.dataset.endingScreens, 1),
-    retreat: read(track?.dataset.retreatScreens, 1),
-    voyage: read(track?.dataset.voyageScreens, 5),
-    home: read(track?.dataset.homeScreens, 1),
-  };
-}
-
-/** 第 3 屏以后按 走路 → 飞船 → 远拉 → 尽头 → 后退 → 远航 → 回家 一段段排 */
+/** 第 3 屏以后按 screens 的顺序一段段排，算出每段走到哪 */
 function storyBeats(story: number, screens: StoryScreens): StoryBeats {
-  const at = story - INTRO_SCREENS;
-  const flyAt = screens.walk;
-  const pullAt = flyAt + screens.fly;
-  const endingAt = pullAt + screens.pull;
-  const retreatAt = endingAt + screens.ending;
-  const voyageAt = retreatAt + screens.retreat;
-  const homeAt = voyageAt + screens.voyage;
-  return {
-    walk: ramp(at, 0, flyAt),
-    fly: ramp(at, flyAt, pullAt),
-    pull: ramp(at, pullAt, endingAt),
-    ending: ramp(at, endingAt, retreatAt),
-    retreat: ramp(at, retreatAt, voyageAt),
-    voyage: ramp(at, voyageAt, homeAt),
-    home: ramp(at, homeAt, homeAt + screens.home),
-  };
+  let start = INTRO_SCREENS;
+  return Object.fromEntries(Object.entries(screens).map(([name, length]) => {
+    const beat = ramp(story, start, start + length);
+    start += length;
+    return [name, beat];
+  })) as unknown as StoryBeats;
 }
 
 export function createStoryScroll(
@@ -86,7 +62,7 @@ export function createStoryScroll(
   const aboutStage = document.getElementById('about-stage');
   const credits = document.getElementById('credits');
   const endingTexts = [...document.querySelectorAll<HTMLElement>('.ending-words')];
-  const screens = readScreens(document.getElementById('about-track'));
+  const screens = JSON.parse(document.getElementById('about-track')?.dataset.screens ?? '{}') as StoryScreens;
   const voyageStart = INTRO_SCREENS + screens.walk + screens.fly + screens.pull + screens.ending + screens.retreat;
   const invertText = createInvertText(document.querySelectorAll<HTMLElement>('.invert-text'));
   const speeder = createSpeeder(scene);

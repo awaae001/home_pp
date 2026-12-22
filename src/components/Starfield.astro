@@ -40,7 +40,7 @@ const { persist = false } = Astro.props;
 
     const generation = ++loadGeneration;
 
-    const { initStarfield } = await import("../scripts/starfield");
+    const { initStarfield } = await import("../scripts/solar-system/starField");
     if (generation !== loadGeneration || !canvas.isConnected) {
       return;
     }

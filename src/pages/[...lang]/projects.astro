@@ -1,13 +1,15 @@
 ---
 import { getCollection } from "astro:content";
 import { Icon } from "astro-icon/components";
-import Starfield from "../Starfield.astro";
+import Starfield from "../../components/Starfield.astro";
 import Layout from "../../layouts/Layout.astro";
-import { format, localizePath, useTranslations, type Lang } from "../../i18n/utils";
+import { format, localePaths, localizePath, useTranslations, type Lang } from "../../i18n/utils";
 
 interface Props {
   lang: Lang;
 }
+
+export const getStaticPaths = () => localePaths();
 
 const { lang } = Astro.props;
 const t = useTranslations(lang);
@@ -35,7 +37,7 @@ const statusLabels = {
     <a
       href={localizePath("/", lang)}
       title={t("common.back")}
-      class="px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-lg backdrop-blur-sm border border-white/20 transition-all duration-500 hover:scale-105 cursor-pointer flex items-center justify-center"
+      class="glass-button"
     >
       <Icon name="mdi:arrow-left" class="w-4 h-4" />
     </a>

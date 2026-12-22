@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { fitCanvas } from './utils';
 
 const DESKTOP_BREAKPOINT = 768;
 /** 星图默认视角：桌面端太阳偏左，手机端居中 */
@@ -42,15 +43,7 @@ export function createSceneContext(canvas: HTMLCanvasElement): SceneContext {
   camera.lookAt(controls.target);
   controls.update();
 
-  const resize = (): void => {
-    const width = canvas.clientWidth || window.innerWidth;
-    const height = canvas.clientHeight || window.innerHeight;
-    camera.aspect = width / Math.max(height, 1);
-    camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(width, height, false);
-  };
-
+  const resize = (): void => fitCanvas(renderer, camera);
   resize();
 
   return {

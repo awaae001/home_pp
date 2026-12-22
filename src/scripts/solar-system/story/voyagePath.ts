@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ramp, smoothstep } from './math';
+import { ramp, smoothstep } from '../utils';
 import { HANDOFF, SHIP_YAW } from './path';
 import type { VoyageState } from './types';
 
@@ -9,7 +9,7 @@ import type { VoyageState } from './types';
  * 坐标系在世界里怎么摆由 storyCamera 按后退结束的镜头算好。
  */
 
-/** 远航里每一小段占几屏，加起来要等于 AboutSections 里的 VOYAGE_SCREENS */
+/** 远航里每一小段占几屏，加起来要等于 AboutSections 里的 screens.voyage */
 const TURN = 1.5;
 const SAIL = 3;
 const BURST = 0.5;
@@ -45,7 +45,7 @@ const SINK_FULL = C + 0.2;
 /** 船头比航线早一点转过去（按星星的间隔）：大船都是先转头，再慢慢拐过去 */
 const NOSE_AHEAD = 0.2;
 const courseX = (stop: number): number => FIRST + stop * SPACING;
-const courseSlope = (stop: number): number => -SINK_SLOPE * smoothstep(ramp(stop, SINK_FROM, SINK_FULL));
+const courseSlope = (stop: number): number => -SINK_SLOPE * smoothstep(stop, SINK_FROM, SINK_FULL);
 /** 坡度从头积到这里，就是沉了多深 */
 function courseY(stop: number): number {
   const u = ramp(stop, SINK_FROM, SINK_FULL);
@@ -143,8 +143,8 @@ export function createVoyageRoute(tanH: number, tanV: number): VoyageRoute {
         yaw: SHIP_YAW * (1 - smoothstep(turn)),
         // 星星跟着镜头距离放大，拉远以后也看得清
         starScale: turn < 1 ? 1 : (camera.z / near) ** 0.75,
-        rust: smoothstep(ramp(stop, RUST - 0.7, RUST - 0.05)) * (1 - smoothstep(ramp(stop, RUST + 0.6, C))),
-        dim: smoothstep(ramp(stop, RUST + 0.3, C)) * (1 - smoothstep(ramp(look, 0.1, 0.7))),
+        rust: smoothstep(stop, RUST - 0.7, RUST - 0.05) * (1 - smoothstep(stop, RUST + 0.6, C)),
+        dim: smoothstep(stop, RUST + 0.3, C) * (1 - smoothstep(look, 0.1, 0.7)),
         burst: ramp(screen, TURN + SAIL + BURST * 0.35, TURN + SAIL + BURST * 1.3),
       };
     },
@@ -153,10 +153,10 @@ export function createVoyageRoute(tanH: number, tanV: number): VoyageRoute {
 
 /** 路过第 i 颗星时那句话的不透明度：快到时出现，去下一颗的路上淡掉 */
 export function stationInk(i: number, { stop, look }: VoyageState): number {
-  const shown = smoothstep(ramp(stop, i - 0.45, i - 0.1));
+  const shown = smoothstep(stop, i - 0.45, i - 0.1);
   return i === AI
-    ? shown * (1 - smoothstep(ramp(look, 0.05, 0.25)))
-    : shown * (1 - smoothstep(ramp(stop, i + 0.35, i + 0.6)));
+    ? shown * (1 - smoothstep(look, 0.05, 0.25))
+    : shown * (1 - smoothstep(stop, i + 0.35, i + 0.6));
 }
 
 /** 第 i 颗星点亮了多少 */
